@@ -47,7 +47,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
+      # v3 defaults to installing the obsolete `tools` package, which Google no
+      # longer publishes (sdkmanager: "Failed to find package 'tools'").
+      # v4 installs cmdline-tools + platform-tools only.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
       - name: Install the Android SDK packages
         run: |
           yes | sdkmanager --licenses >/dev/null || true
