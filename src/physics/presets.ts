@@ -5,7 +5,10 @@ export interface Preset {
   name: string;
   detail: string;
   chapter: string;
-  state: Omit<AppState, 'presetId' | 'selectedFace' | 'selectedTerm' | 'referenceC2'>;
+  state: Omit<
+    AppState,
+    'presetId' | 'selectedFace' | 'selectedTerm' | 'referenceC2' | 'Ti' | 'rho' | 'cp' | 'time' | 'transientMethod' | 'semiInfinite'
+  >;
 }
 
 const shared = {
@@ -370,6 +373,78 @@ export const PRESETS: Preset[] = [
     },
   },
   {
+    id: 'transient-lumped',
+    name: 'Lumped cooling',
+    detail: 'Small Biot number, T(t) only',
+    chapter: 'Transient',
+    state: {
+      ...shared,
+      steady: false,
+      directions: ['+x'],
+      generation: false,
+      L: 0.02,
+      k: 200,
+      eGen: 0,
+      left: { type: 'convection', h: 15, Tinf: 20 },
+      right: { type: 'convection', h: 15, Tinf: 20 },
+    },
+  },
+  {
+    id: 'transient-wall',
+    name: 'Plane wall series',
+    detail: 'Both faces cooled, series in x and t',
+    chapter: 'Transient',
+    state: {
+      ...shared,
+      steady: false,
+      directions: ['+x'],
+      generation: false,
+      L: 0.04,
+      k: 15,
+      eGen: 0,
+      left: { type: 'convection', h: 250, Tinf: 25 },
+      right: { type: 'convection', h: 250, Tinf: 25 },
+    },
+  },
+  {
+    id: 'transient-semi',
+    name: 'Semi-infinite solid',
+    detail: 'Surface suddenly raised to T_s',
+    chapter: 'Transient',
+    state: {
+      ...shared,
+      steady: false,
+      directions: ['+x'],
+      generation: false,
+      L: 0.2,
+      k: 1.4,
+      eGen: 0,
+      left: { type: 'temperature', T: 80 },
+      right: { type: 'insulated' },
+    },
+  },
+  {
+    id: 'transient-bar',
+    name: 'Cooled bar',
+    detail: '2-D product of two plane walls',
+    chapter: 'Transient',
+    state: {
+      ...shared,
+      dimension: '2D',
+      steady: false,
+      directions: ['+x', '+y'],
+      generation: false,
+      L: 0.08,
+      H: 0.06,
+      k: 20,
+      eGen: 0,
+      left: { type: 'convection', h: 120, Tinf: 20 },
+      right: { type: 'convection', h: 120, Tinf: 20 },
+      bottom: { type: 'convection', h: 120, Tinf: 20 },
+      top: { type: 'convection', h: 120, Tinf: 20 },
+    },
+  },
+  {
     id: 'fuel-sphere',
     name: 'Fuel sphere',
     detail: 'Solid sphere, generation, cooled outside',
@@ -398,6 +473,12 @@ export function stateFromPreset(preset: Preset): AppState {
     selectedFace: 'left',
     selectedTerm: null,
     referenceC2: 40,
+    Ti: preset.state.steady ? 25 : 200,
+    rho: 2700,
+    cp: 900,
+    time: preset.id === 'transient-lumped' ? 120 : preset.id === 'transient-bar' ? 40 : preset.id === 'transient-wall' ? 80 : 300,
+    transientMethod: preset.id === 'transient-semi' ? 'semi-infinite' : preset.id === 'transient-lumped' ? 'lumped' : 'auto',
+    semiInfinite: preset.id === 'transient-semi',
   };
 }
 

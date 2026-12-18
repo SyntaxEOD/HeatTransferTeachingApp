@@ -9,6 +9,7 @@ import { RadialFieldPlot } from './components/RadialFieldPlot';
 import { NumberField } from './components/Fields';
 import { RadialDiagram } from './components/RadialDiagram';
 import { TemperaturePlot } from './components/TemperaturePlot';
+import { TransientPlot } from './components/TransientPlot';
 import { WallDiagram } from './components/WallDiagram';
 import { defaultDirections, directionsFor, integrability } from './physics/assumptions';
 import { buildDerivation } from './physics/derive';
@@ -18,6 +19,7 @@ import { domainOf, field, solve } from './physics/solve';
 import { solve2D } from './physics/sov2d';
 import { DEFAULT_MODES_3D, solve3D } from './physics/sov3d';
 import { radialSolutionFor } from './physics/deriveRadial';
+import { solveTransient } from './physics/transient';
 import {
   assumptionsOf,
   toProblem,
@@ -65,9 +67,26 @@ export function App() {
     () => (radialMulti ? radialSolutionFor(assumptions, problem, nTerms, state.referenceC2) : null),
     [radialMulti, assumptions, problem, nTerms, state.referenceC2],
   );
+  const transientInput = useMemo(
+    () => ({
+      Ti: state.Ti,
+      rho: state.rho,
+      cp: state.cp,
+      time: state.time,
+      method: state.transientMethod,
+      semiInfinite: state.semiInfinite,
+      nTerms: block ? nTerms3 : nTerms,
+    }),
+    [state.Ti, state.rho, state.cp, state.time, state.transientMethod, state.semiInfinite, block, nTerms3, nTerms],
+  );
+  const transientSolution = useMemo(
+    () => (!state.steady ? solveTransient(problem, assumptions, transientInput) : null),
+    [state.steady, problem, assumptions, transientInput],
+  );
+  const timeMax = Math.max(state.time * 1.5, 60, transientSolution?.history.at(-1)?.t ?? 0);
   const derivation = useMemo(
-    () => buildDerivation(assumptions, problem, solution, state.referenceC2, block ? nTerms3 : nTerms),
-    [assumptions, problem, solution, state.referenceC2, nTerms, nTerms3, block],
+    () => buildDerivation(assumptions, problem, solution, state.referenceC2, block ? nTerms3 : nTerms, state.steady ? undefined : transientInput),
+    [assumptions, problem, solution, state.referenceC2, nTerms, nTerms3, block, state.steady, transientInput],
   );
   const gate = integrability(assumptions);
 
@@ -141,12 +160,17 @@ export function App() {
   }
 
   const temperatures =
-    gate.ok && solution.C1 !== null && (solution.C2 !== null || solution.status === 'nonunique')
+    !state.steady && transientSolution?.status === 'unique' && transientSolution.profile.length > 1
       ? {
-          t0: field(problem, solution.C1, solution.C2 ?? state.referenceC2).T(domain.s0),
-          tL: field(problem, solution.C1, solution.C2 ?? state.referenceC2).T(domain.s1),
+          t0: transientSolution.profile[0].T,
+          tL: transientSolution.profile[transientSolution.profile.length - 1].T,
         }
-      : null;
+      : gate.ok && solution.C1 !== null && (solution.C2 !== null || solution.status === 'nonunique')
+        ? {
+            t0: field(problem, solution.C1, solution.C2 ?? state.referenceC2).T(domain.s0),
+            tL: field(problem, solution.C1, solution.C2 ?? state.referenceC2).T(domain.s1),
+          }
+        : null;
   const faceQuery = {
     geometry: state.geometry,
     radialPlane: state.radialPlane,
@@ -268,7 +292,12 @@ export function App() {
             <button type="button" data-color="time" aria-pressed={state.steady} onClick={() => edit({ steady: true })}>
               Steady
             </button>
-            <button type="button" data-color="time" aria-pressed={!state.steady} onClick={() => edit({ steady: false })}>
+            <button
+              type="button"
+              data-color="time"
+              aria-pressed={!state.steady}
+              onClick={() => edit({ steady: false, generation: false })}
+            >
               Transient
             </button>
           </div>
@@ -364,7 +393,16 @@ export function App() {
             onSelectFace={selectFace}
           />
         )}
-        {plate && solution2D ? (
+        {!state.steady && transientSolution ? (
+          <TransientPlot
+            solution={transientSolution}
+            time={state.time}
+            timeMax={timeMax}
+            onTime={(time) => setState((current) => ({ ...current, time, presetId: null }))}
+            integrable={gate.ok}
+            reason={gate.reason}
+          />
+        ) : plate && solution2D ? (
           <FieldPlot
             problem={problem}
             solution={solution2D}
@@ -590,6 +628,14 @@ export function App() {
           decimals={2}
           onChange={(k) => edit({ k })}
         />
+        {!state.steady && (
+          <>
+            <NumberField label="initial temperature" symbol="T_i" value={state.Ti} unit="°C" min={-20} max={400} step={1} decimals={0} onChange={(Ti) => edit({ Ti })} />
+            <NumberField label="density" symbol={'\\rho'} value={state.rho} unit="kg/m³" min={200} max={12000} step={10} decimals={0} onChange={(rho) => edit({ rho })} />
+            <NumberField label="specific heat" symbol="c_p" value={state.cp} unit="J/kg·°C" min={100} max={4500} step={10} decimals={0} onChange={(cp) => edit({ cp })} />
+            <NumberField label="time" symbol="t" value={state.time} unit="s" min={0} max={20000} step={1} decimals={0} onChange={(time) => edit({ time })} />
+          </>
+        )}
         <NumberField
           label="generation"
           symbol={'\\dot{e}_{\\text{gen}}'}
@@ -603,6 +649,37 @@ export function App() {
           onChange={(eGen) => edit({ eGen })}
         />
       </section>
+
+      {!state.steady && (
+        <section className="assumption-row" aria-label="Transient method">
+          {(
+            [
+              ['auto', 'Auto'],
+              ['lumped', 'Lumped'],
+              ['series', 'Series'],
+              ['one-term', 'One-term'],
+              ['semi-infinite', 'Semi-infinite'],
+            ] as const
+          ).map(([method, label]) => (
+            <button
+              key={method}
+              type="button"
+              className="dir"
+              aria-pressed={state.transientMethod === method}
+              onClick={() =>
+                edit({
+                  transientMethod: method,
+                  semiInfinite: method === 'semi-infinite',
+                  dimension: method === 'semi-infinite' ? '1D' : state.dimension,
+                  coordinate: method === 'semi-infinite' ? 'cartesian' : state.coordinate,
+                })
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </section>
+      )}
 
       <EquationCard
         mode={state.mode}
@@ -630,7 +707,7 @@ export function App() {
       <DerivationPanel derivation={derivation} />
 
       <footer className="colophon">
-        Notation follows Yunus A. Çengel, <em>Heat and Mass Transfer</em>. Closed form covers the steady constant-k plane wall, cylinder, and sphere, the Cartesian rectangle and block, and the steady cylindrical and spherical series where those eigenfunctions apply. Q̇ is in watts, q̇ in W/m², ė_gen in W/m³.
+        Notation follows Yunus A. Çengel, <em>Heat and Mass Transfer</em>. Closed form covers the steady constant-k plane wall, cylinder, and sphere, the Cartesian rectangle and block, the steady cylindrical and spherical series where those eigenfunctions apply, and the transient cases Çengel treats with lumped analysis, a series, a complementary error function, or a product solution. Q̇ is in watts, q̇ in W/m², ė_gen in W/m³.
       </footer>
     </div>
   );

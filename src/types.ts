@@ -94,6 +94,15 @@ export interface AppState {
   selectedTerm: string | null;
   /** Additive constant used only when the Neumann problem is non-unique. */
   referenceC2: number;
+  /** Uniform initial temperature for a transient case. */
+  Ti: number;
+  rho: number;
+  cp: number;
+  /** Time since the surface condition was applied, in seconds. */
+  time: number;
+  transientMethod: 'auto' | 'lumped' | 'series' | 'one-term' | 'semi-infinite';
+  /** Cartesian transient body that extends to infinity away from the left face. */
+  semiInfinite: boolean;
 }
 
 export interface Assumptions {

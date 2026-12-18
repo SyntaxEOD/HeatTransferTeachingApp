@@ -285,6 +285,45 @@ p { margin: 0; }
   margin-bottom: 14px;
 }
 
+.time-control {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+
+.time-control input[type='range'] {
+  width: 100%;
+}
+
+.transient-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.transient-grid svg {
+  width: 100%;
+  height: auto;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.plot-title, .plot-axis {
+  font-size: 12px;
+  fill: #5c5148;
+}
+
+.check-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+@media (max-width: 800px) {
+  .transient-grid { grid-template-columns: 1fr; }
+}
+
 .field, .bc-fields {
   display: grid;
   gap: 6px;
