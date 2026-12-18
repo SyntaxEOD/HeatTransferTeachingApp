@@ -663,7 +663,7 @@ function solveDistributed(
   const fieldPack = buildField(distributed, assumptions, input, alpha, oneTerm, nTerms);
   const seriesCenter = centerTemperature(distributed, input, alpha, false, nTerms);
   const oneTermCenter = centerTemperature(distributed, input, alpha, true, 1);
-  const longTime = centerTemperature(distributed, { ...input, time: Math.max(input.time, (25 * lengthScale ** 2) / alpha) }, alpha, false, nTerms);
+  const longTime = longTimeCenter(distributed, input, alpha, nTerms, lengthScale);
   const checks: string[] = [];
   if (fo > 0.2) {
     checks.push(
@@ -738,6 +738,24 @@ function firstRoot(distributed: Distributed): number {
   if (distributed.kind === 'cylinder') return rootsFor('cylinder', distributed.bi, 1)[0];
   if (distributed.kind === 'sphere') return rootsFor('sphere', distributed.bi, 1)[0];
   return Number.NaN;
+}
+
+/** Center temperature once the series has come within a small fraction of a degree of the steady value. */
+function longTimeCenter(
+  distributed: Distributed,
+  input: TransientInput,
+  alpha: number,
+  nTerms: number,
+  lengthScale: number,
+): number {
+  const tolerance = 0.005;
+  let time = Math.max(input.time, (lengthScale * lengthScale) / alpha);
+  let temperature = centerTemperature(distributed, { ...input, time }, alpha, false, nTerms);
+  for (let step = 0; step < 48 && Math.abs(temperature - distributed.reference) > tolerance; step += 1) {
+    time *= 1.5;
+    temperature = centerTemperature(distributed, { ...input, time }, alpha, false, nTerms);
+  }
+  return temperature;
 }
 
 function lengthScaleOf(distributed: Distributed): number {

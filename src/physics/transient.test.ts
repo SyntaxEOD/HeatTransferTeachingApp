@@ -13,6 +13,13 @@ function stateOf(id: string): AppState {
   return stateFromPreset(preset);
 }
 
+function longTimeFromChecks(checks: string[]): { center: number; steady: number } {
+  const line = checks.find((check) => check.startsWith('At a long time')) ?? '';
+  const match = /center temperature is ([0-9.]+) °C\. The matching steady temperature is ([0-9.]+) °C/.exec(line);
+  if (!match) throw new Error(line || 'missing long-time check');
+  return { center: Number(match[1]), steady: Number(match[2]) };
+}
+
 function inputOf(state: AppState, patch: Partial<TransientInput> = {}): TransientInput {
   return {
     Ti: state.Ti,
@@ -100,6 +107,27 @@ describe('transient solutions', () => {
     expect(conv.status).toBe('unique');
     expect(conv.profile[0].T).toBeLessThan(convState.Ti);
     expect(conv.profile[0].T).toBeGreaterThan(90);
+  });
+
+  it('brings the cooled-bar product within a fraction of a degree of the steady temperature', () => {
+    const state = { ...stateOf('transient-bar'), transientMethod: 'series' as const, time: 40 };
+    const solution = solveTransient(toProblem(state), assumptionsOf(state), inputOf(state, { method: 'series' }));
+    expect(solution.status).toBe('unique');
+    expect(solution.method).toBe('product');
+    const long = longTimeFromChecks(solution.checks);
+    expect(long.steady).toBeCloseTo(20, 3);
+    expect(Math.abs(long.center - long.steady)).toBeLessThan(0.05);
+    const late = solveTransient(toProblem(state), assumptionsOf(state), inputOf(state, { method: 'series', time: 20000 }));
+    expect(Math.abs((late.seriesCenter ?? 0) - 20)).toBeLessThan(0.05);
+  });
+
+  it('brings the plane-wall series within a fraction of a degree of the steady temperature at a long time', () => {
+    const state = { ...stateOf('transient-wall'), transientMethod: 'series' as const, time: 80 };
+    const solution = solveTransient(toProblem(state), assumptionsOf(state), inputOf(state, { method: 'series' }));
+    expect(solution.status).toBe('unique');
+    const long = longTimeFromChecks(solution.checks);
+    expect(long.steady).toBeCloseTo(25, 3);
+    expect(Math.abs(long.center - long.steady)).toBeLessThan(0.05);
   });
 
   it('reduces a product solution to the plane wall when the other edges are adiabatic', () => {
