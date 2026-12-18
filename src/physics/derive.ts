@@ -2,9 +2,11 @@ import type { Assumptions, BoundaryCondition, Problem } from '../types';
 import { integrability } from './assumptions';
 import { algebra } from './algebra';
 import { buildDerivation2D } from './derive2d';
+import { buildDerivation3D } from './derive3d';
 import { formatKatex, formatPlain, polynomialTex } from './format';
 import { domainOf, field, type Solution } from './solve';
 import { solve2D } from './sov2d';
+import { solve3D } from './sov3d';
 import { translate } from './translate';
 
 const E = '\\dot{e}_{\\text{gen}}';
@@ -28,7 +30,7 @@ export interface DerivationStep {
 export interface Derivation {
   available: boolean;
   reason: string;
-  variable: 'x' | 'r' | 'x, y';
+  variable: 'x' | 'r' | 'x, y' | 'x, y, z';
   steps: DerivationStep[];
 }
 
@@ -59,9 +61,19 @@ export function buildDerivation(
     return {
       available: false,
       reason: gate.reason,
-      variable: assumptions.coordinate === 'cartesian' ? (assumptions.dimension === '2D' ? 'x, y' : 'x') : 'r',
+      variable:
+        assumptions.coordinate === 'cartesian'
+          ? assumptions.dimension === '3D'
+            ? 'x, y, z'
+            : assumptions.dimension === '2D'
+              ? 'x, y'
+              : 'x'
+          : 'r',
       steps: [],
     };
+  }
+  if (assumptions.coordinate === 'cartesian' && assumptions.dimension === '3D') {
+    return buildDerivation3D(assumptions, problem, solve3D(problem, nTerms, referenceC2), referenceC2);
   }
   if (assumptions.coordinate === 'cartesian' && assumptions.dimension === '2D') {
     return buildDerivation2D(assumptions, problem, solve2D(problem, nTerms, referenceC2), referenceC2);

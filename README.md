@@ -6,13 +6,13 @@ Cancelled terms are drawn with a diagonal downslash through the mathematics and 
 
 ## What it solves
 
-Closed form covers steady, constant-\(k\) conduction in one dimension, and steady constant-\(k\) conduction on a Cartesian rectangle by separation of variables:
+Closed form covers steady, constant-\(k\) conduction in one dimension, steady constant-\(k\) conduction on a Cartesian rectangle by separation of variables, and steady constant-\(k\) conduction in a Cartesian block by a double Fourier series:
 
 - Cartesian plane wall, \(T(x)\) on \(0 \le x \le L\)
 - Hollow cylinder, \(T(r)\) on \(r_1 \le r \le r_2\), and a solid cylinder on \(0 \le r \le r_0\) with symmetry at \(r = 0\)
 - Hollow sphere and solid sphere, with the same radial domains
 
-Cartesian, cylindrical \((r,\phi,z)\), and spherical \((r,\theta,\phi)\) each show Çengel’s Chapter 2 equation, variable-\(k\) and constant-\(k\). A steady Cartesian rectangle is solved by separation of variables with superposition. Three-dimensional setups, cylindrical and spherical 2-D and 3-D setups, transients, and variable \(k\) update the equation and the diagram. They are not integrated in closed form. The plot says so when that is the case.
+Cartesian, cylindrical \((r,\phi,z)\), and spherical \((r,\theta,\phi)\) each show Çengel’s Chapter 2 equation, variable-\(k\) and constant-\(k\). A steady Cartesian rectangle is solved by separation of variables with superposition. A steady Cartesian block is solved by a double Fourier series with the same superposition. Cylindrical and spherical 2-D and 3-D setups, transients, and variable \(k\) update the equation and the diagram. They are not integrated in closed form. The plot says so when that is the case.
 
 Çengel’s *Heat and Mass Transfer: Fundamentals and Applications* treats two-dimensional steady conduction numerically in Section 5-4. The series used here is the classical separation-of-variables solution of the same rectangle. The starred separation-of-variables section in that book is written for one-dimensional transient conduction and states the rule used here: if more than one term is nonhomogeneous, split the problem and add the solutions. Equation numbers from that section are not cited.
 
@@ -20,7 +20,7 @@ The diagrams:
 
 - 1-D Cartesian: the plane-wall cross-section
 - 2-D Cartesian: a plate with clickable left, right, top, and bottom edges and \(+x/-x/+y/-y\) arrows, plus a contour plot, isotherms, and a slice at a chosen \(y\)
-- 3-D Cartesian: a rotatable block (drag, or Front / Top / Side / Corner) drawn in SVG, with clickable faces and \(+x/-x/+y/-y/+z/-z\) arrows
+- 3-D Cartesian: a rotatable block (drag, or Front / Top / Side / Corner) drawn in SVG, scaled with \(L\), \(H\), and \(W\), with clickable labeled faces and \(+x/-x/+y/-y/+z/-z\) arrows, plus a slice on a chosen plane and a control for the number of series modes
 - Cylindrical and spherical: a radial cross-section with the inner surface (or the centerline) and the outer surface, plus radial heat-flux arrows
 
 Chapter 2 presets include the cooled wall with generation, a resistance wire, an insulated pipe, a spherical shell, and a fuel sphere.

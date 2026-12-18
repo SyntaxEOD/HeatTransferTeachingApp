@@ -11,7 +11,9 @@ import {
 } from './equation';
 import { buildDerivation } from './derive';
 import { derivation2DForAudit } from './derive2d';
+import { derivation3DForAudit } from './derive3d';
 import { rectangleProblem } from './sov2d';
+import { blockProblem } from './sov3d';
 import { PRESETS, stateFromPreset } from './presets';
 import { energyBalance, solve } from './solve';
 import { translate } from './translate';
@@ -235,6 +237,27 @@ describe('KaTeX audit', () => {
       }),
     );
     for (const step of plate.steps) {
+      addProse(step.prose, math);
+      for (const tex of step.math) addTex(tex, math);
+      for (const term of step.struck ?? []) addTex(term.tex, math);
+    }
+
+    const block = derivation3DForAudit(
+      blockProblem({
+        L: 0.2,
+        H: 0.12,
+        W: 0.1,
+        k: 4,
+        eGen: 5000,
+        left: { type: 'temperature', T: 80 },
+        right: { type: 'convection', h: 20, Tinf: 20 },
+        bottom: { type: 'insulated' },
+        top: { type: 'temperature', T: 40 },
+        back: { type: 'insulated' },
+        front: { type: 'temperature', T: 30 },
+      }),
+    );
+    for (const step of block.steps) {
       addProse(step.prose, math);
       for (const tex of step.math) addTex(tex, math);
       for (const term of step.struck ?? []) addTex(term.tex, math);

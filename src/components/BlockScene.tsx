@@ -30,14 +30,25 @@ interface Face {
   corners: Vec[];
 }
 
-const FACES: Face[] = [
-  { id: 'right', axis: '+x', corners: [[1.15, -0.72, -0.78], [1.15, -0.72, 0.78], [1.15, 0.72, 0.78], [1.15, 0.72, -0.78]] },
-  { id: 'left', axis: '-x', corners: [[-1.15, -0.72, 0.78], [-1.15, -0.72, -0.78], [-1.15, 0.72, -0.78], [-1.15, 0.72, 0.78]] },
-  { id: 'top', axis: '+y', corners: [[-1.15, 0.72, -0.78], [1.15, 0.72, -0.78], [1.15, 0.72, 0.78], [-1.15, 0.72, 0.78]] },
-  { id: 'bottom', axis: '-y', corners: [[-1.15, -0.72, 0.78], [1.15, -0.72, 0.78], [1.15, -0.72, -0.78], [-1.15, -0.72, -0.78]] },
-  { id: 'front', axis: '+z', corners: [[-1.15, -0.72, 0.78], [-1.15, 0.72, 0.78], [1.15, 0.72, 0.78], [1.15, -0.72, 0.78]] },
-  { id: 'back', axis: '-z', corners: [[1.15, -0.72, -0.78], [1.15, 0.72, -0.78], [-1.15, 0.72, -0.78], [-1.15, -0.72, -0.78]] },
-];
+/** Half-extents that follow L, H, and W, fitted inside the drawing. */
+function blockHalves(L: number, H: number, W: number): { hx: number; hy: number; hz: number } {
+  const length = Math.max(L, 1e-6);
+  const height = Math.max(H, 1e-6);
+  const depth = Math.max(W, 1e-6);
+  const scale = Math.min(2.5 / length, 1.7 / height, 1.8 / depth);
+  return { hx: 0.5 * length * scale, hy: 0.5 * height * scale, hz: 0.5 * depth * scale };
+}
+
+function blockFaces(hx: number, hy: number, hz: number): Face[] {
+  return [
+    { id: 'right', axis: '+x', corners: [[hx, -hy, -hz], [hx, -hy, hz], [hx, hy, hz], [hx, hy, -hz]] },
+    { id: 'left', axis: '-x', corners: [[-hx, -hy, hz], [-hx, -hy, -hz], [-hx, hy, -hz], [-hx, hy, hz]] },
+    { id: 'top', axis: '+y', corners: [[-hx, hy, -hz], [hx, hy, -hz], [hx, hy, hz], [-hx, hy, hz]] },
+    { id: 'bottom', axis: '-y', corners: [[-hx, -hy, hz], [hx, -hy, hz], [hx, -hy, -hz], [-hx, -hy, -hz]] },
+    { id: 'front', axis: '+z', corners: [[-hx, -hy, hz], [-hx, hy, hz], [hx, hy, hz], [hx, -hy, hz]] },
+    { id: 'back', axis: '-z', corners: [[hx, -hy, -hz], [hx, hy, -hz], [-hx, hy, -hz], [-hx, -hy, -hz]] },
+  ];
+}
 
 function rotate([x, y, z]: Vec, yaw: number, pitch: number): Vec {
   const cy = Math.cos(yaw);
@@ -100,6 +111,8 @@ export function BlockScene({
   const drag = useRef<{ x: number; y: number; yaw: number; pitch: number; moved: boolean } | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const faces: FaceMap = { left, right, bottom, top, back, front };
+  const halves = blockHalves(L, H, W);
+  const FACES = blockFaces(halves.hx, halves.hy, halves.hz);
 
   if (dimension === '2D') {
     return (
@@ -177,36 +190,51 @@ export function BlockScene({
               <path d="M0 0 L10 5 L0 10 Z" fill="#1d1915" />
             </marker>
           </defs>
-          {drawn.map((face) => (
-            <polygon
-              key={face.id}
-              points={face.screen.map((point) => point.join(',')).join(' ')}
-              fill={shade(face.normal)}
-              stroke={selectedFace === face.id ? '#c44512' : '#2a241f'}
-              strokeWidth={selectedFace === face.id ? 5 : 2}
-            />
-          ))}
+          {drawn.map((face) => {
+            const cx = face.screen.reduce((sum, point) => sum + point[0], 0) / face.screen.length;
+            const cy = face.screen.reduce((sum, point) => sum + point[1], 0) / face.screen.length;
+            const info = faceSummary(boundaryOf(faces, face.id), face.id);
+            return (
+              <g key={face.id}>
+                <polygon
+                  points={face.screen.map((point) => point.join(',')).join(' ')}
+                  fill={shade(face.normal)}
+                  stroke={selectedFace === face.id ? '#c44512' : '#2a241f'}
+                  strokeWidth={selectedFace === face.id ? 5 : 2}
+                />
+                <text x={cx} y={cy - 8} textAnchor="middle" fill="#1d1915" fontSize="18" fontWeight="700" stroke="#fff6ee" strokeWidth="4" paintOrder="stroke">
+                  {faceStation(face.id)}
+                </text>
+                <text x={cx} y={cy + 14} textAnchor="middle" fill="#1d1915" fontSize="15" stroke="#fff6ee" strokeWidth="4" paintOrder="stroke">
+                  {info.title}
+                </text>
+              </g>
+            );
+          })}
           {generation && <circle cx="500" cy="250" r="5" fill="#1d1915" />}
           {directions.map((direction) => {
             const sign = direction.startsWith('-') ? -1 : 1;
             const axis = direction.slice(1);
-            const vector: Vec = axis === 'x' ? [sign, 0, 0] : axis === 'y' ? [0, sign, 0] : [0, 0, sign];
-            const start = project(rotate([vector[0] * 0.15, vector[1] * 0.15, vector[2] * 0.15], yaw, pitch).slice(0, 2) as [number, number]);
-            const end3 = rotate([vector[0] * 0.7, vector[1] * 0.7, vector[2] * 0.7], yaw, pitch);
-            const end = project([end3[0], end3[1]]);
+            const vector: Vec = axis === 'x' ? [sign * 0.85, 0, 0] : axis === 'y' ? [0, sign * 0.85, 0] : [0, 0, sign * 0.85];
+            const end3 = rotate(vector, yaw, pitch);
+            const origin: [number, number] = [150, 390];
+            const end: [number, number] = [origin[0] + end3[0] * 110, origin[1] - end3[1] * 110];
             const label = direction.replace('-', '−');
+            const color = axis === 'y' ? '#0e6b66' : axis === 'z' ? '#1e4f86' : '#1d1915';
+            const lx = end[0] + (axis === 'y' ? -28 : axis === 'z' ? 12 : 10);
+            const ly = end[1] + (axis === 'y' ? -12 : axis === 'z' ? 22 : -10);
             return (
               <g key={direction}>
                 <line
-                  x1={start[0]}
-                  y1={start[1]}
+                  x1={origin[0]}
+                  y1={origin[1]}
                   x2={end[0]}
                   y2={end[1]}
-                  stroke={axis === 'y' ? '#0e6b66' : axis === 'z' ? '#1e4f86' : '#1d1915'}
+                  stroke={color}
                   strokeWidth="3.5"
                   markerEnd="url(#block-arrow)"
                 />
-                <text x={end[0] + 8} y={end[1] + 6} fill={axis === 'y' ? '#0e6b66' : axis === 'z' ? '#1e4f86' : '#1d1915'} fontSize="20" fontWeight="700">
+                <text x={lx} y={ly} fill={color} fontSize="18" fontWeight="700">
                   {label}
                 </text>
               </g>
@@ -246,7 +274,7 @@ export function BlockScene({
         <span>W = {formatPlain(W, 3)} m</span>
       </div>
       <p className="caption">
-        Block in x–y–z. Rotate to reach a hidden face, or pick it from the labels. Heat arrows are the directions you turned on, not a solved 3-D flux field.
+        Block in x–y–z. The drawn length, height, and depth follow L, H, and W. Rotate to reach a hidden face, or pick it from the labels. Each visible face is labeled with its station and boundary condition. The slice plot is the steady field when the block is steady and k is constant.
       </p>
     </section>
   );

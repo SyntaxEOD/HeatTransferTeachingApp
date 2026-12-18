@@ -52,11 +52,35 @@ export interface Integrability {
   reason: string;
 }
 
-/** Closed form is the steady constant-k solution: a 1-D integral, or a Cartesian 2-D separation-of-variables series. */
+/** Closed form is the steady constant-k solution: a 1-D integral, a Cartesian 2-D series, or a Cartesian 3-D double series. */
 export function integrability(assumptions: Assumptions): Integrability {
   const radial = assumptions.coordinate !== 'cartesian';
   const variable = radial ? 'r' : 'x';
   const axes = activeAxes(assumptions);
+  if (!radial && assumptions.dimension === '3D') {
+    if (!assumptions.steady) {
+      return {
+        ok: false,
+        reason: 'The temperature still depends on time, so this is a PDE in x, y, z, and t. The lab solves the steady block only.',
+      };
+    }
+    if (!assumptions.constantK) {
+      return {
+        ok: false,
+        reason: 'With variable conductivity the conduction terms stay in divergence form. The double series uses constant k.',
+      };
+    }
+    if (!axes.x || !axes.y || !axes.z) {
+      return {
+        ok: false,
+        reason: 'Select a direction along x, a direction along y, and a direction along z. A 3-D block needs all three conduction directions before the series can be built.',
+      };
+    }
+    return {
+      ok: true,
+      reason: '3-D, steady, constant k: the block is solved by a double Fourier series, with superposition when more than one face is nonhomogeneous.',
+    };
+  }
   if (!radial && assumptions.dimension === '2D') {
     if (!assumptions.steady) {
       return {
@@ -86,7 +110,7 @@ export function integrability(assumptions: Assumptions): Integrability {
       ok: false,
       reason: radial
         ? 'Closed-form integration here is the 1-D radial problem. In 2-D and 3-D the reduced equation is still drawn above; it is not integrated in closed form.'
-        : 'Closed-form integration here is for a 1-D wall. In 3-D the reduced equation is still the one drawn above; it is just not integrated in closed form.',
+        : 'Closed-form integration here is for a 1-D wall, a 2-D rectangle, or a 3-D Cartesian block. Cylindrical and spherical setups beyond 1-D are not integrated in closed form.',
     };
   }
   if (!assumptions.steady) {

@@ -31,9 +31,11 @@ export function DerivationPanel({ derivation }: { derivation: Derivation }) {
         <p className="kicker">Integration</p>
         <h2>Step-by-step T({derivation.variable})</h2>
         <p className="lede">
-          {derivation.variable === 'x, y'
-            ? 'From the full heat equation, with dropped terms struck through, to the series for T(x, y). Each edge is written as a function of the coordinate along that edge, with the Fourier sign of that face.'
-            : 'Five steps from the reduced ODE to the temperature and the heat flux. Signs are the same ones on the boundary cards.'}
+          {derivation.variable === 'x, y, z'
+            ? 'From the full heat equation, with dropped terms struck through, to the double series for T(x, y, z). Each face is written as a function of the two coordinates on that face, with the Fourier sign of that face.'
+            : derivation.variable === 'x, y'
+              ? 'From the full heat equation, with dropped terms struck through, to the series for T(x, y). Each edge is written as a function of the coordinate along that edge, with the Fourier sign of that face.'
+              : 'Five steps from the reduced ODE to the temperature and the heat flux. Signs are the same ones on the boundary cards.'}
         </p>
       </header>
       {!derivation.available && <p className="banner note">{derivation.reason}</p>}
