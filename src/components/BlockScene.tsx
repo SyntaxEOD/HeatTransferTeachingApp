@@ -1,13 +1,26 @@
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import type { Dimension, Direction, FaceId } from '../types';
+import { boundaryOf, faceStation, faceSummary } from '../physics/faces';
+import { formatPlain } from '../physics/format';
+import type { BoundaryCondition, Dimension, Direction, FaceId } from '../types';
 
 interface BlockSceneProps {
   dimension: Dimension;
   directions: Direction[];
   generation: boolean;
+  L: number;
+  H: number;
+  W: number;
+  left: BoundaryCondition;
+  right: BoundaryCondition;
+  bottom: BoundaryCondition;
+  top: BoundaryCondition;
+  back: BoundaryCondition;
+  front: BoundaryCondition;
   selectedFace: FaceId;
   onSelectFace: (face: FaceId) => void;
 }
+
+type FaceMap = Pick<BlockSceneProps, FaceId>;
 
 type Vec = [number, number, number];
 
@@ -66,13 +79,41 @@ const VIEWS: { name: string; yaw: number; pitch: number }[] = [
   { name: 'Corner', yaw: 0.75, pitch: 0.55 },
 ];
 
-export function BlockScene({ dimension, directions, generation, selectedFace, onSelectFace }: BlockSceneProps) {
+export function BlockScene({
+  dimension,
+  directions,
+  generation,
+  L,
+  H,
+  W,
+  left,
+  right,
+  bottom,
+  top,
+  back,
+  front,
+  selectedFace,
+  onSelectFace,
+}: BlockSceneProps) {
   const [yaw, setYaw] = useState(0.72);
   const [pitch, setPitch] = useState(0.42);
   const drag = useRef<{ x: number; y: number; yaw: number; pitch: number; moved: boolean } | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const faces: FaceMap = { left, right, bottom, top, back, front };
 
-  if (dimension === '2D') return <Plate directions={directions} generation={generation} selectedFace={selectedFace} onSelectFace={onSelectFace} />;
+  if (dimension === '2D') {
+    return (
+      <Plate
+        directions={directions}
+        generation={generation}
+        L={L}
+        H={H}
+        faces={faces}
+        selectedFace={selectedFace}
+        onSelectFace={onSelectFace}
+      />
+    );
+  }
 
   const drawn = FACES.map((face) => {
     const rotated = face.corners.map((corner) => rotate(corner, yaw, pitch));
@@ -101,7 +142,7 @@ export function BlockScene({ dimension, directions, generation, selectedFace, on
       <header className="card-head">
         <p className="kicker">Physical setup</p>
         <h2>3-D block</h2>
-        <p className="lede">Drag to rotate. Click a face, or jump to a view. Arrows follow the direction chips.</p>
+        <p className="lede">Drag to rotate. Click a face, or pick one from the labels below. Each face is labeled with its boundary condition. Arrows follow the direction chips.</p>
       </header>
       <div className="stage">
         <svg
@@ -180,8 +221,32 @@ export function BlockScene({ dimension, directions, generation, selectedFace, on
           </button>
         ))}
       </div>
+      <div className="face-legend" role="group" aria-label="Block faces">
+        {(['left', 'right', 'bottom', 'top', 'back', 'front'] as FaceId[]).map((face) => {
+          const info = faceSummary(boundaryOf(faces, face), face);
+          return (
+            <button
+              key={face}
+              type="button"
+              className={selectedFace === face ? 'face-chip is-selected' : 'face-chip'}
+              onClick={() => onSelectFace(face)}
+            >
+              <span>{faceStation(face)}</span>
+              <strong>{info.title}</strong>
+              {info.lines.map((line) => (
+                <em key={line}>{line}</em>
+              ))}
+            </button>
+          );
+        })}
+      </div>
+      <div className="wall-meta">
+        <span>L = {formatPlain(L, 3)} m</span>
+        <span>H = {formatPlain(H, 3)} m</span>
+        <span>W = {formatPlain(W, 3)} m</span>
+      </div>
       <p className="caption">
-        Isometric block, no WebGL. The closed-form temperature is still the 1-D profile between the two x-faces. Clicking y or z faces shows which term that side feeds.
+        Block in x–y–z. Rotate to reach a hidden face, or pick it from the labels. Heat arrows are the directions you turned on, not a solved 3-D flux field.
       </p>
     </section>
   );
@@ -199,91 +264,107 @@ function faceNormal(corners: Vec[]): Vec {
 function Plate({
   directions,
   generation,
+  L,
+  H,
+  faces,
   selectedFace,
   onSelectFace,
 }: {
   directions: Direction[];
   generation: boolean;
+  L: number;
+  H: number;
+  faces: FaceMap;
   selectedFace: FaceId;
   onSelectFace: (face: FaceId) => void;
 }) {
-  const faces: { id: FaceId; label: string; style: CSSProperties }[] = [
-    { id: 'left', label: 'x = 0', style: { left: '2%', top: '34%' } },
-    { id: 'right', label: 'x = L', style: { right: '2%', top: '34%' } },
-    { id: 'top', label: 'y = H', style: { left: '38%', top: '6%' } },
-    { id: 'bottom', label: 'y = 0', style: { left: '38%', bottom: '8%' } },
+  const chips: { id: FaceId; style: CSSProperties }[] = [
+    { id: 'left', style: { left: '1.5%', top: '38%' } },
+    { id: 'right', style: { right: '1.5%', top: '38%' } },
+    { id: 'top', style: { left: '40%', top: '1%' } },
+    { id: 'bottom', style: { left: '40%', bottom: '2%' } },
   ];
   return (
     <section className="card diagram-card">
       <header className="card-head">
         <p className="kicker">Physical setup</p>
         <h2>2-D cross-section</h2>
-        <p className="lede">Click any edge. The x faces are the ones the 1-D solution uses. The y faces turn the y term on or off.</p>
+        <p className="lede">Click any edge to edit its boundary condition. Each edge is labeled with the condition assigned to it.</p>
       </header>
       <div className="stage">
-        <svg viewBox="0 0 1000 560" role="img" aria-label="Two-dimensional plate">
+        <svg viewBox="0 0 1000 640" role="img" aria-label="Two-dimensional plate">
           <defs>
             <marker id="plate-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
               <path d="M0 0 L10 5 L0 10 Z" fill="#1d1915" />
             </marker>
           </defs>
-          <rect x="220" y="120" width="560" height="320" rx="10" fill="#e7a15a" stroke="#2a241f" strokeWidth="3" />
-          {selectedFace === 'left' && <rect x="208" y="108" width="28" height="344" rx="6" fill="none" stroke="#c44512" strokeWidth="5" />}
-          {selectedFace === 'right' && <rect x="764" y="108" width="28" height="344" rx="6" fill="none" stroke="#c44512" strokeWidth="5" />}
-          {selectedFace === 'top' && <rect x="208" y="108" width="584" height="28" rx="6" fill="none" stroke="#0e6b66" strokeWidth="5" />}
-          {selectedFace === 'bottom' && <rect x="208" y="424" width="584" height="28" rx="6" fill="none" stroke="#0e6b66" strokeWidth="5" />}
+          <rect x="250" y="170" width="500" height="280" rx="10" fill="#e7a15a" stroke="#2a241f" strokeWidth="3" />
+          {selectedFace === 'left' && <rect x="238" y="158" width="28" height="304" rx="6" fill="none" stroke="#c44512" strokeWidth="5" />}
+          {selectedFace === 'right' && <rect x="734" y="158" width="28" height="304" rx="6" fill="none" stroke="#c44512" strokeWidth="5" />}
+          {selectedFace === 'top' && <rect x="238" y="158" width="524" height="28" rx="6" fill="none" stroke="#0e6b66" strokeWidth="5" />}
+          {selectedFace === 'bottom' && <rect x="238" y="434" width="524" height="28" rx="6" fill="none" stroke="#0e6b66" strokeWidth="5" />}
           {directions.includes('+x') && (
             <g>
-              <line x1="320" y1="230" x2="700" y2="230" stroke="#1d1915" strokeWidth="4" markerEnd="url(#plate-arrow)" />
-              <text x="620" y="214" fill="#1d1915" fontSize="22" fontWeight="700">+x</text>
+              <line x1="340" y1="250" x2="660" y2="250" stroke="#1d1915" strokeWidth="4" markerEnd="url(#plate-arrow)" />
+              <text x="600" y="234" fill="#1d1915" fontSize="22" fontWeight="700">+x</text>
             </g>
           )}
           {directions.includes('-x') && (
             <g>
-              <line x1="700" y1="290" x2="320" y2="290" stroke="#1d1915" strokeWidth="4" markerEnd="url(#plate-arrow)" />
-              <text x="330" y="314" fill="#1d1915" fontSize="22" fontWeight="700">−x</text>
+              <line x1="660" y1="300" x2="340" y2="300" stroke="#1d1915" strokeWidth="4" markerEnd="url(#plate-arrow)" />
+              <text x="350" y="324" fill="#1d1915" fontSize="22" fontWeight="700">−x</text>
             </g>
           )}
           {directions.includes('+y') && (
             <g>
-              <line x1="460" y1="400" x2="460" y2="160" stroke="#0e6b66" strokeWidth="4" markerEnd="url(#plate-arrow)" />
-              <text x="472" y="186" fill="#0e6b66" fontSize="22" fontWeight="700">+y</text>
+              <line x1="430" y1="410" x2="430" y2="210" stroke="#0e6b66" strokeWidth="4" markerEnd="url(#plate-arrow)" />
+              <text x="442" y="236" fill="#0e6b66" fontSize="22" fontWeight="700">+y</text>
             </g>
           )}
           {directions.includes('-y') && (
             <g>
-              <line x1="540" y1="160" x2="540" y2="400" stroke="#0e6b66" strokeWidth="4" markerEnd="url(#plate-arrow)" />
-              <text x="552" y="390" fill="#0e6b66" fontSize="22" fontWeight="700">−y</text>
+              <line x1="570" y1="210" x2="570" y2="410" stroke="#0e6b66" strokeWidth="4" markerEnd="url(#plate-arrow)" />
+              <text x="582" y="400" fill="#0e6b66" fontSize="22" fontWeight="700">−y</text>
             </g>
           )}
           {generation &&
             [0.35, 0.5, 0.65].map((fx) =>
               [0.35, 0.65].map((fy) => (
-                <g key={`${fx}-${fy}`} transform={`translate(${220 + 560 * fx} ${120 + 320 * fy})`} opacity="0.5">
+                <g key={`${fx}-${fy}`} transform={`translate(${250 + 500 * fx} ${170 + 280 * fy})`} opacity="0.5">
                   <line x1="-7" y1="0" x2="7" y2="0" stroke="#1d1915" strokeWidth="2" />
                   <line x1="0" y1="-7" x2="0" y2="7" stroke="#1d1915" strokeWidth="2" />
                 </g>
               )),
             )}
-          <rect x="40" y="120" width="180" height="320" fill="transparent" className="hit" onClick={() => onSelectFace('left')} />
-          <rect x="780" y="120" width="180" height="320" fill="transparent" className="hit" onClick={() => onSelectFace('right')} />
-          <rect x="220" y="20" width="560" height="100" fill="transparent" className="hit" onClick={() => onSelectFace('top')} />
-          <rect x="220" y="440" width="560" height="100" fill="transparent" className="hit" onClick={() => onSelectFace('bottom')} />
+          <rect x="40" y="170" width="200" height="280" fill="transparent" className="hit" onClick={() => onSelectFace('left')} />
+          <rect x="760" y="170" width="200" height="280" fill="transparent" className="hit" onClick={() => onSelectFace('right')} />
+          <rect x="250" y="40" width="500" height="120" fill="transparent" className="hit" onClick={() => onSelectFace('top')} />
+          <rect x="250" y="460" width="500" height="140" fill="transparent" className="hit" onClick={() => onSelectFace('bottom')} />
         </svg>
         <div className="face-row">
-          {faces.map((face) => (
-            <button
-              key={face.id}
-              type="button"
-              className={selectedFace === face.id ? 'face-chip is-selected' : 'face-chip'}
-              style={face.style}
-              onClick={() => onSelectFace(face.id)}
-            >
-              <span>{face.label}</span>
-              <strong>{face.id === 'left' || face.id === 'right' ? 'Solved face' : 'y edge'}</strong>
-            </button>
-          ))}
+          {chips.map((chip) => {
+            const info = faceSummary(boundaryOf(faces, chip.id), chip.id);
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                className={selectedFace === chip.id ? `face-chip is-selected${chip.id === 'right' ? ' right' : ''}` : `face-chip${chip.id === 'right' ? ' right' : ''}`}
+                style={chip.style}
+                onClick={() => onSelectFace(chip.id)}
+              >
+                <span>{faceStation(chip.id)}</span>
+                <strong>{info.title}</strong>
+                {info.lines.map((line) => (
+                  <em key={line}>{line}</em>
+                ))}
+              </button>
+            );
+          })}
         </div>
+      </div>
+      <div className="wall-meta">
+        <span>L = {formatPlain(L, 3)} m</span>
+        <span>H = {formatPlain(H, 3)} m</span>
       </div>
       <p className="caption">Plate in the x–y plane. Heat arrows are the directions you turned on, not a solved 2-D flux field.</p>
     </section>

@@ -1,10 +1,11 @@
-import { BC_LABEL, defaultBoundary, type BoundaryCondition, type CoordinateSystem, type Geometry } from '../types';
+import { BC_LABEL, defaultBoundary, type BoundaryCondition, type CoordinateSystem, type FaceId, type Geometry } from '../types';
+import { faceStation, faceSymbols, faceTitle } from '../physics/faces';
 import { translate } from '../physics/translate';
 import { NumberField } from './Fields';
 import { MathBlock, Prose } from './Tex';
 
 interface BcCardProps {
-  face: 'left' | 'right';
+  face: FaceId;
   coordinate: CoordinateSystem;
   geometry: Geometry;
   bc: BoundaryCondition;
@@ -19,10 +20,9 @@ export function BcCard({ face, coordinate, geometry, bc, selected, onChange }: B
   const solidCenter = radial && geometry === 'solid' && face === 'left';
   const shown = solidCenter ? ({ type: 'symmetry' } as const) : bc;
   const translation = translate(face, shown, { coordinate, geometry });
+  const symbols = faceSymbols(radial ? (face === 'right' ? 'right' : 'left') : face);
   const station = !radial
-    ? face === 'left'
-      ? 'x = 0'
-      : 'x = L'
+    ? faceStation(face)
     : solidCenter
       ? 'r = 0'
       : face === 'left'
@@ -31,9 +31,7 @@ export function BcCard({ face, coordinate, geometry, bc, selected, onChange }: B
           ? 'r = r₀'
           : 'r = r₂';
   const title = !radial
-    ? face === 'left'
-      ? 'Left face'
-      : 'Right face'
+    ? faceTitle(face)
     : solidCenter
       ? 'Centerline'
       : face === 'left'
@@ -64,8 +62,8 @@ export function BcCard({ face, coordinate, geometry, bc, selected, onChange }: B
       <div className="bc-fields">
         {shown.type === 'temperature' && shown.type === bc.type && (
           <NumberField
-            label={face === 'left' ? 'surface temperature' : 'surface temperature'}
-            symbol={face === 'left' ? 'T_1' : 'T_2'}
+            label="surface temperature"
+            symbol={symbols.T}
             value={bc.T}
             unit="°C"
             min={-30}
@@ -79,7 +77,7 @@ export function BcCard({ face, coordinate, geometry, bc, selected, onChange }: B
           <>
             <NumberField
               label="flux magnitude"
-              symbol={radial ? (face === 'left' ? '\\dot{q}_{1}' : '\\dot{q}_{2}') : face === 'left' ? '\\dot{q}_{0}' : '\\dot{q}_{L}'}
+              symbol={radial ? (face === 'left' ? '\\dot{q}_{1}' : '\\dot{q}_{2}') : symbols.q}
               value={bc.q}
               unit="W/m²"
               min={0}
@@ -102,7 +100,7 @@ export function BcCard({ face, coordinate, geometry, bc, selected, onChange }: B
           <>
             <NumberField
               label="convection coefficient"
-              symbol={face === 'left' ? 'h_1' : 'h_2'}
+              symbol={symbols.h}
               value={bc.h}
               unit="W/m²·°C"
               min={1}
@@ -113,7 +111,7 @@ export function BcCard({ face, coordinate, geometry, bc, selected, onChange }: B
             />
             <NumberField
               label="fluid temperature"
-              symbol={face === 'left' ? 'T_{\\infty 1}' : 'T_{\\infty 2}'}
+              symbol={symbols.Tinf}
               value={bc.Tinf}
               unit="°C"
               min={-40}

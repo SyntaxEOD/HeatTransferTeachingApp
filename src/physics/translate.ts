@@ -1,4 +1,5 @@
-import type { BoundaryCondition, CoordinateSystem, Geometry } from '../types';
+import type { BoundaryCondition, CoordinateSystem, FaceId, Geometry } from '../types';
+import { faceAxis, faceStation, faceSymbols, faceTitle, isLowFace } from './faces';
 
 export interface Translation {
   name: string;
@@ -16,14 +17,18 @@ export interface Translation {
 const E = '\\dot{e}_{\\text{gen}}';
 
 export function translate(
-  face: 'left' | 'right',
+  face: FaceId,
   bc: BoundaryCondition,
   place?: { coordinate?: CoordinateSystem; geometry?: Geometry },
 ): Translation {
   const coordinate = place?.coordinate ?? 'cartesian';
-  if (coordinate !== 'cartesian') return radialFace(face, bc, coordinate, place?.geometry ?? 'hollow');
+  if (coordinate !== 'cartesian') {
+    const radial: 'left' | 'right' = face === 'right' ? 'right' : 'left';
+    return radialFace(radial, bc, coordinate, place?.geometry ?? 'hollow');
+  }
   if (face === 'left') return left(bc);
-  return right(bc);
+  if (face === 'right') return right(bc);
+  return cartesianSide(face, bc);
 }
 
 function left(bc: BoundaryCondition): Translation {
@@ -364,4 +369,114 @@ function radialFace(face: 'left' | 'right', bc: BoundaryCondition, coordinate: C
         ? `-k\\left.\\dfrac{dT}{dr}\\right|_{${station}} = ${h}\\left(${fluid}-T\\right)`
         : `-k\\left.\\dfrac{dT}{dr}\\right|_{${station}} = ${h}\\left(T-${fluid}\\right)`,
   };
+}
+
+function cartesianSide(face: FaceId, bc: BoundaryCondition): Translation {
+  const axis = faceAxis(face);
+  const low = isLowFace(face);
+  const station = faceStation(face);
+  const where = faceTitle(face).toLowerCase();
+  const symbols = faceSymbols(face);
+  const qAxis = `\\dot{q}_${axis}`;
+  const qPlain = `q̇_${axis}`;
+  const dT = `\\left.\\dfrac{\\partial T}{\\partial ${axis}}\\right|_{${station.replace(' = ', '=')}}`;
+  const qAt = `${qAxis}\\!\\left(${station.replace(' = ', '=')}\\right)`;
+  const plus = `+${axis}`;
+
+  switch (bc.type) {
+    case 'temperature':
+      return {
+        name: 'Specified temperature',
+        physical: `The ${where} is held at a prescribed temperature $${symbols.T}$. That might be a measured surface temperature, contact with a large reservoir, or a phase-change boundary that pins T.`,
+        balanceProse:
+          'A specified temperature is already the boundary condition. The surface energy balance is not needed to write it. You would use the balance later only if you wanted the heat flux required to hold the face at that temperature.',
+        balanceTex: [],
+        fourierProse: `Fourier’s law is not needed to state this condition. Once T is known, the flux is ${qPlain} = −k ∂T/∂${axis} on this face. The minus sign belongs to that flux calculation, not to the temperature condition itself.`,
+        fourierTex: [`${qAt} = -k${dT}`],
+        finalProse: 'The mathematical boundary condition is simply the assigned temperature.',
+        finalTex: [`T\\!\\left(${station.replace(' = ', '=')}\\right) = ${symbols.T}`],
+        substitutedTex: `T\\!\\left(${station.replace(' = ', '=')}\\right) = ${symbols.T}`,
+      };
+    case 'insulated':
+      return {
+        name: 'Insulated / adiabatic',
+        physical: `The ${where} is perfectly insulated. No heat crosses ${station} in either direction. Ideal insulation, or a face you are deliberately treating as adiabatic, is the physical picture.`,
+        balanceProse: `A zero-thickness surface stores nothing. With no imposed flux and no convection, the conduction flux at the surface has to vanish. As a ${plus} component that statement is ${qPlain} = 0.`,
+        balanceTex: [`${qAt} = 0`],
+        fourierProse: `Fourier’s law defines that component as ${qPlain} = −k ∂T/∂${axis}. Setting it to zero gives −k ∂T/∂${axis} = 0. Because k is finite and nonzero, the minus sign does not change the conclusion: the slope itself is zero.`,
+        fourierTex: [`-k${dT} = 0`],
+        finalProse: 'The boundary condition is a zero slope on this face.',
+        finalTex: [`${dT} = 0`],
+        substitutedTex: `${dT} = 0`,
+      };
+    case 'symmetry':
+      return {
+        name: 'Thermal symmetry',
+        physical: `${station} is a plane of thermal symmetry, drawn as a dashed centerline. The temperature on the other side is a mirror image, so the profile crosses the plane with zero slope and no heat flows across it.`,
+        balanceProse: `Symmetry implies no heat flux across the plane: ${qPlain} = 0. The energy statement matches insulation. The physics does not — the other half of the body is a mirror, not an insulator.`,
+        balanceTex: [`${qAt} = 0`],
+        fourierProse: `The same Fourier step as insulation: ${qPlain} = −k ∂T/∂${axis} = 0 forces ∂T/∂${axis} = 0. The minus sign cancels because the whole flux is zero, not because it was optional.`,
+        fourierTex: [`-k${dT} = 0`],
+        finalProse: 'Use a zero slope at the symmetry plane. It is the same condition as an adiabatic face, for a different reason.',
+        finalTex: [`${dT} = 0`],
+        substitutedTex: `${dT} = 0`,
+      };
+    case 'flux': {
+      const into = bc.direction === 'into';
+      const positive = low ? into : !into;
+      const sign = positive ? '+' : '-';
+      const slope = positive ? '-' : '+';
+      return {
+        name: into ? 'Heat flux into the wall' : 'Heat flux out of the wall',
+        physical: into
+          ? `A known flux of magnitude $${symbols.q}$ is pushed into the material at the ${where}. Heat crosses the surface in the ${plus} direction, into the body. A surface heater, absorbed irradiation, or a specified load is the usual picture.`
+          : `Heat leaves the ${where}, out of the material, with magnitude $${symbols.q}$. Inside the solid the flow is toward ${low ? `−${axis}` : plus}.`,
+        balanceProse: low
+          ? into
+            ? `On this low-coordinate face the ${plus} direction points into the material, so heat entering the body is a positive ${plus} flux: ${qPlain} = +$${symbols.q}$.`
+            : `On this low-coordinate face heat leaving the body travels toward −${axis}, so the ${plus} component is negative: ${qPlain} = −$${symbols.q}$.`
+          : into
+            ? `On this high-coordinate face the ${plus} direction points out of the material. Heat entering the body is therefore a negative ${plus} flux: ${qPlain} = −$${symbols.q}$.`
+            : `On this high-coordinate face “out of the material” and ${plus} are the same direction, so ${qPlain} = +$${symbols.q}$.`,
+        balanceTex: [`${qAt} = ${sign}${symbols.q}`],
+        fourierProse: positive
+          ? `Fourier’s law says ${qPlain} = −k ∂T/∂${axis}. A positive (${plus}) flux requires a negative slope. The minus sign stays in the boundary condition. Dropping it would make temperature rise in the direction the heat is flowing.`
+          : `The ${plus} component is negative, so −k ∂T/∂${axis} = −$${symbols.q}$ and the slope is positive. The sign flips because the into-wall / out-of-wall direction flipped, not because Fourier’s minus sign was dropped.`,
+        fourierTex: [`-k${dT} = ${sign}${symbols.q}`, `${dT} = ${slope}\\dfrac{${symbols.q}}{k}`],
+        finalProse: low
+          ? into
+            ? `Heat entering the ${where} is a positive ${plus} flux, so the slope is negative.`
+            : `Heat leaving the ${where} is a negative ${plus} flux.`
+          : into
+            ? `Heat entering the ${where} is a negative ${plus} flux.`
+            : `Heat leaving the ${where} is a positive ${plus} flux.`,
+        finalTex: [`-k${dT} = ${sign}${symbols.q}`],
+        substitutedTex: `-k${dT} = ${sign}${symbols.q}`,
+      };
+    }
+    case 'convection':
+      return {
+        name: 'Convection',
+        physical: `The ${where} is exposed to a fluid at $${symbols.Tinf}$ with convection coefficient $${symbols.h}$. The fluid heats the wall when it is hotter than the surface and cools the wall when it is colder.`,
+        balanceProse: low
+          ? `A steady surface stores nothing. Heat conducted in the ${plus} direction just inside the wall equals heat received from the fluid. Newton’s law gives that fluid-side contribution as $${symbols.h}(${symbols.Tinf}-T)$: positive when the fluid is hotter, which is exactly when heat enters the wall and travels in ${plus}.`
+          : `Heat flux in the ${plus} direction on this face is heat heading out of the wall into the fluid. Newton’s law writes that loss as $${symbols.h}(T-${symbols.Tinf})$, which is already a ${plus} component.`,
+        balanceTex: low
+          ? [`${qAt} = ${symbols.h}\\left(${symbols.Tinf}-T\\right)`]
+          : [`${qAt} = ${symbols.h}\\left(T-${symbols.Tinf}\\right)`],
+        fourierProse: low
+          ? `Replace the ${plus} flux with Fourier’s law, ${qPlain} = −k ∂T/∂${axis}. The minus sign is inherited by the boundary condition. The outward normal on this low-coordinate face points in −${axis}. Writing −k ∂T/∂n = h(T_s − T_∞) with that outward normal lands on this same equation.`
+          : `On this high-coordinate face ${plus} points out of the wall, so the convection loss and the ${plus} conduction flux are the same direction. Fourier’s law replaces the conduction side: −k ∂T/∂${axis} = ${symbols.h}(T − $${symbols.Tinf}$). The minus in front of k is present on both faces of this axis. What changes is the order inside the parentheses.`,
+        fourierTex: low
+          ? [`-k${dT} = ${symbols.h}\\left(${symbols.Tinf}-T\\right)`]
+          : [`-k${dT}`, `= ${symbols.h}\\left(T-${symbols.Tinf}\\right)`],
+        finalProse: 'This is a Robin condition: it ties the slope to the unknown surface temperature.',
+        finalTex: low
+          ? [`-k${dT} = ${symbols.h}\\left(${symbols.Tinf}-T\\right)`]
+          : [`-k${dT}`, `= ${symbols.h}\\left(T-${symbols.Tinf}\\right)`],
+        substitutedTex: low
+          ? `-k${dT} = ${symbols.h}\\left(${symbols.Tinf}-T\\right)`
+          : `-k${dT} = ${symbols.h}\\left(T-${symbols.Tinf}\\right)`,
+      };
+  }
 }

@@ -9,6 +9,7 @@ import { TemperaturePlot } from './components/TemperaturePlot';
 import { WallDiagram } from './components/WallDiagram';
 import { defaultDirections, directionsFor, integrability } from './physics/assumptions';
 import { buildDerivation } from './physics/derive';
+import { facesFor } from './physics/faces';
 import { PRESETS, stateFromPreset } from './physics/presets';
 import { domainOf, field, solve } from './physics/solve';
 import {
@@ -61,15 +62,19 @@ export function App() {
 
   function selectFace(face: FaceId) {
     setState((current) => ({ ...current, selectedFace: face }));
-    const target = face === 'left' || face === 'right' ? `bc-${face}` : 'face-note';
     window.requestAnimationFrame(() => {
-      document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      if (face === 'left' || face === 'right') document.getElementById(`bc-type-${face}`)?.focus();
+      document.getElementById(`bc-${face}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      document.getElementById(`bc-type-${face}`)?.focus();
     });
   }
 
   function setDimension(dimension: Dimension) {
-    edit({ dimension, directions: defaultDirections(state.coordinate, dimension) });
+    const visible = facesFor(state.coordinate, dimension);
+    edit({
+      dimension,
+      directions: defaultDirections(state.coordinate, dimension),
+      selectedFace: visible.includes(state.selectedFace) ? state.selectedFace : 'left',
+    });
   }
 
   function setCoordinate(coordinate: CoordinateSystem) {
@@ -103,7 +108,7 @@ export function App() {
           tL: field(problem, solution.C1, solution.C2 ?? state.referenceC2).T(domain.s1),
         }
       : null;
-  const sideFace = state.selectedFace === 'top' || state.selectedFace === 'bottom' || state.selectedFace === 'front' || state.selectedFace === 'back';
+  const visibleFaces = facesFor(state.coordinate, state.dimension);
 
   return (
     <div className="app">
@@ -250,6 +255,15 @@ export function App() {
             dimension={state.dimension}
             directions={state.directions}
             generation={state.generation}
+            L={state.L}
+            H={state.H}
+            W={state.W}
+            left={state.left}
+            right={state.right}
+            bottom={state.bottom}
+            top={state.top}
+            back={state.back}
+            front={state.front}
             selectedFace={state.selectedFace}
             onSelectFace={selectFace}
           />
@@ -285,17 +299,45 @@ export function App() {
 
       <section className="params" aria-label="Body properties">
         {state.coordinate === 'cartesian' ? (
-          <NumberField
-            label="thickness"
-            symbol="L"
-            value={state.L}
-            unit="m"
-            min={0.02}
-            max={0.4}
-            step={0.005}
-            decimals={3}
-            onChange={(L) => edit({ L })}
-          />
+          <>
+            <NumberField
+              label={state.dimension === '1D' ? 'thickness' : 'length'}
+              symbol="L"
+              value={state.L}
+              unit="m"
+              min={0.02}
+              max={0.4}
+              step={0.005}
+              decimals={3}
+              onChange={(L) => edit({ L })}
+            />
+            {state.dimension !== '1D' && (
+              <NumberField
+                label="height"
+                symbol="H"
+                value={state.H}
+                unit="m"
+                min={0.02}
+                max={0.4}
+                step={0.005}
+                decimals={3}
+                onChange={(H) => edit({ H })}
+              />
+            )}
+            {state.dimension === '3D' && (
+              <NumberField
+                label="depth"
+                symbol="W"
+                value={state.W}
+                unit="m"
+                min={0.02}
+                max={0.4}
+                step={0.005}
+                decimals={3}
+                onChange={(W) => edit({ W })}
+              />
+            )}
+          </>
         ) : state.geometry === 'solid' ? (
           <NumberField
             label="outer radius"
@@ -366,30 +408,18 @@ export function App() {
         onSelectTerm={(selectedTerm) => setState((current) => ({ ...current, selectedTerm }))}
       />
 
-      {sideFace && (
-        <p id="face-note" className="banner note">
-          This {state.selectedFace} face marks the {state.selectedFace === 'top' || state.selectedFace === 'bottom' ? 'y' : 'z'} direction.
-          The arrow chips add or remove that term in the heat equation. The closed-form profile is still the 1-D solution between the two faces that bound x.
-        </p>
-      )}
-
-      <section className="bc-grid">
-        <BcCard
-          face="left"
-          coordinate={state.coordinate}
-          geometry={state.geometry}
-          bc={state.left}
-          selected={state.selectedFace === 'left'}
-          onChange={(left) => edit({ left, selectedFace: 'left' })}
-        />
-        <BcCard
-          face="right"
-          coordinate={state.coordinate}
-          geometry={state.geometry}
-          bc={state.right}
-          selected={state.selectedFace === 'right'}
-          onChange={(right) => edit({ right, selectedFace: 'right' })}
-        />
+      <section className="bc-grid" data-faces={visibleFaces.length}>
+        {visibleFaces.map((face) => (
+          <BcCard
+            key={face}
+            face={face}
+            coordinate={state.coordinate}
+            geometry={state.geometry}
+            bc={state[face]}
+            selected={state.selectedFace === face}
+            onChange={(bc) => edit({ [face]: bc, selectedFace: face })}
+          />
+        ))}
       </section>
 
       <DerivationPanel derivation={derivation} />
