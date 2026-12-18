@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { Problem } from '../types';
 import { formatPlain } from '../physics/format';
-import { displayTemperature3D, type Solution3D } from '../physics/sov3d';
+import { displayTemperature3D, MAX_MODES_3D, type Solution3D } from '../physics/sov3d';
 import { Tex } from './Tex';
 
 export type SlicePlane = 'xy' | 'xz' | 'yz';
@@ -170,7 +170,7 @@ export function FieldPlot3D({
         <p className="kicker">Result</p>
         <h2>Temperature field</h2>
         <p className="lede">
-          T(x, y, z) from a double Fourier series. The drawing is a slice on the chosen plane. Color is temperature, lines are isotherms, and the curve is a cut across the middle of that slice. The slice is scaled with the two lengths that lie in the plane. Near an edge where face temperatures disagree, a short series can dip below the coldest face; raise the mode count to see that settle.
+          T(x, y, z) from a double Fourier series. The drawing is a slice on the chosen plane. Color is temperature, lines are isotherms, and the curve is a cut across the middle of that slice. The slice is scaled with the two lengths that lie in the plane. The default mode count keeps the slice within a small fraction of a degree of the coldest face. Lower the mode count to see a short series dip below that face.
         </p>
       </header>
       {!integrable && <p className="banner note">{reason}</p>}
@@ -247,7 +247,7 @@ export function FieldPlot3D({
           <span>
             Series modes in each direction
           </span>
-          <input type="range" min={1} max={20} step={1} value={nTerms} onChange={(event) => onTerms(Number(event.target.value))} />
+          <input type="range" min={1} max={MAX_MODES_3D} step={1} value={nTerms} onChange={(event) => onTerms(Number(event.target.value))} />
           <strong>{nTerms}</strong>
         </label>
         <label className="reference">

@@ -15,7 +15,7 @@ import { facesFor } from './physics/faces';
 import { PRESETS, stateFromPreset } from './physics/presets';
 import { domainOf, field, solve } from './physics/solve';
 import { solve2D } from './physics/sov2d';
-import { solve3D } from './physics/sov3d';
+import { DEFAULT_MODES_3D, solve3D } from './physics/sov3d';
 import {
   assumptionsOf,
   toProblem,
@@ -41,7 +41,7 @@ function directionLabel(direction: Direction): string {
 export function App() {
   const [state, setState] = useState<AppState>(stateFromPreset(PRESETS[0]));
   const [nTerms, setNTerms] = useState(40);
-  const [nTerms3, setNTerms3] = useState(12);
+  const [nTerms3, setNTerms3] = useState(DEFAULT_MODES_3D);
   const [sliceY, setSliceY] = useState(0.1);
   const [slicePlane, setSlicePlane] = useState<SlicePlane>('xy');
   const [sliceStation, setSliceStation] = useState(0.06);
@@ -98,7 +98,7 @@ export function App() {
     if (dimension === '3D') {
       setSlicePlane('xy');
       setSliceStation(state.W / 2);
-      setNTerms3(12);
+      setNTerms3(DEFAULT_MODES_3D);
     }
   }
 
@@ -179,7 +179,7 @@ export function App() {
               if (next.dimension === '3D') {
                 setSlicePlane('xy');
                 setSliceStation(next.W / 2);
-                setNTerms3(12);
+                setNTerms3(DEFAULT_MODES_3D);
               }
             }}
           >

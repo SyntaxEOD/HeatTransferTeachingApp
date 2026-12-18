@@ -3,7 +3,7 @@ import { finiteDifference3D } from './fd3d';
 import { field, solve } from './solve';
 import { buildDerivation3D } from './derive3d';
 import { rectangleProblem, solve2D } from './sov2d';
-import { blockProblem, displayTemperature3D, solve3D } from './sov3d';
+import { blockProblem, DEFAULT_MODES_3D, displayTemperature3D, solve3D } from './sov3d';
 import type { Problem } from '../types';
 
 /** Five faces at 0, top at Ttop. Double sine series, odd modes. */
@@ -311,6 +311,38 @@ describe('Cartesian 3-D double Fourier series', () => {
     expect(bcs).toContain('T\\!\\left(x, y, W\\right) = T_6');
     expect(bcs).toContain('-k');
     expect(derivation.steps.some((step) => step.prose.includes('sinh or cosh'))).toBe(true);
+    expect(derivation.steps[1].prose).toContain('z = 0 is T(x, y, 0)');
+    expect(derivation.steps[1].prose).toContain('z = W is T(x, y, W)');
+  });
+
+  it('keeps the default hot-top slice within a small fraction of a degree of the cold faces', () => {
+    const problem = blockProblem({
+      L: 0.2,
+      H: 0.12,
+      W: 0.1,
+      k: 15,
+      eGen: 0,
+      left: { type: 'temperature', T: 20 },
+      right: { type: 'temperature', T: 20 },
+      bottom: { type: 'temperature', T: 20 },
+      top: { type: 'temperature', T: 120 },
+      back: { type: 'temperature', T: 20 },
+      front: { type: 'temperature', T: 20 },
+    });
+    const short = solve3D(problem, 12);
+    const solved = solve3D(problem, DEFAULT_MODES_3D);
+    const sliceMin = (field: NonNullable<typeof solved.field>) => {
+      let lo = Infinity;
+      for (let j = 0; j <= 28; j++) {
+        for (let i = 0; i <= 36; i++) {
+          const T = displayTemperature3D(problem, field, (i / 36) * 0.2, (j / 28) * 0.12, 0.05);
+          if (T < lo) lo = T;
+        }
+      }
+      return lo;
+    };
+    expect(sliceMin(short.field!)).toBeLessThan(19);
+    expect(sliceMin(solved.field!)).toBeGreaterThan(19.95);
   });
 
   it('keeps an all-insulated block with generation from inventing a steady field', () => {

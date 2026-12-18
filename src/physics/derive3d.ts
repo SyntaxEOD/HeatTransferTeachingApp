@@ -118,7 +118,7 @@ export function buildDerivation3D(
     index: '2',
     title: 'Boundary conditions in mathematical form',
     prose:
-      'Each face is written as a function of the two coordinates that run on that face. The left face is T(0, y, z), the right face is T(L, y, z), the bottom is T(x, 0, z), the top is T(x, H, z), the back is T(x, y, 0), and the front is T(x, y, W). Fourier’s law keeps its minus sign on every face: q̇_x = −k ∂T/∂x, q̇_y = −k ∂T/∂y, and q̇_z = −k ∂T/∂z. On a low-coordinate face, heat entering the block is a positive axis flux. On a high-coordinate face, heat entering the block is a negative axis flux.',
+      'Each face is written as a function of the two coordinates that run on that face. The diagram labels each face by its station: x = 0 is T(0, y, z), x = L is T(L, y, z), y = 0 is T(x, 0, z), y = H is T(x, H, z), z = 0 is T(x, y, 0), and z = W is T(x, y, W). Fourier’s law keeps its minus sign on every face: q̇_x = −k ∂T/∂x, q̇_y = −k ∂T/∂y, and q̇_z = −k ∂T/∂z. On a low-coordinate face, heat entering the block is a positive axis flux. On a high-coordinate face, heat entering the block is a negative axis flux.',
     math: faceMath(problem),
   });
 

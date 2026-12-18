@@ -87,10 +87,21 @@ interface BuiltSubproblem {
   face: FaceId;
   axis: Axis;
   terms: Term3D[];
+  modesS: Mode[];
+  modesT: Mode[];
+  span: number;
+  activeHigh: boolean;
+  far: Homogeneous;
+  k: number;
   info: SubproblemInfo3D;
 }
 
 const FACES: FaceId[] = ['left', 'right', 'bottom', 'top', 'back', 'front'];
+
+/** Default series modes in each direction. Matches the 2-D default term count. */
+export const DEFAULT_MODES_3D = 40;
+/** Upper end of the mode slider, so a student can raise the count past the default. */
+export const MAX_MODES_3D = 60;
 
 function axisOf(face: FaceId): Axis {
   if (face === 'left' || face === 'right') return 'x';
@@ -206,14 +217,6 @@ function simpson(fn: (s: number) => number, length: number, intervals: number): 
   const ds = length / n;
   let sum = fn(0) + fn(length);
   for (let i = 1; i < n; i++) sum += fn(i * ds) * (i % 2 === 0 ? 2 : 4);
-  return (sum * ds) / 3;
-}
-
-function simpsonIntegral(fn: (s: number) => number, a: number, b: number, intervals: number): number {
-  const n = intervals % 2 === 0 ? intervals : intervals + 1;
-  const ds = (b - a) / n;
-  let sum = fn(a) + fn(b);
-  for (let i = 1; i < n; i++) sum += fn(a + i * ds) * (i % 2 === 0 ? 2 : 4);
   return (sum * ds) / 3;
 }
 
@@ -488,29 +491,122 @@ function datumText(face: FaceModel): string {
   return 'specified heat flux on this face, with the other five faces homogeneous';
 }
 
-function projectFace(
-  face: FaceModel,
-  problem: Problem,
-  modeS: Mode,
-  modeT: Mode,
-  sampler: (x: number, y: number, z: number) => number,
-): number {
-  const spans = faceSpans(face.face, problem);
-  const intervals = 120;
-  const outer = simpson((t) => {
-    return simpson((s) => {
-      const p = facePoint(face.face, problem, s, t);
-      return sampler(p.x, p.y, p.z) * modeS.value(s) * modeT.value(t);
-    }, spans.s, intervals);
-  }, spans.t, intervals);
-  return outer / (modeS.norm * modeT.norm);
+interface FaceDatum {
+  sample: (s: number, t: number) => number;
+  flatS: boolean;
+  flatT: boolean;
+  separable: boolean;
+  base: number;
+  refS: number;
+  refT: number;
 }
 
-function coefficient(
+function describeDatum(
   face: FaceModel,
   problem: Problem,
-  modeS: Mode,
-  modeT: Mode,
+  sampler: (x: number, y: number, z: number) => number,
+): FaceDatum {
+  const spans = faceSpans(face.face, problem);
+  const sample = (s: number, t: number) => {
+    const p = facePoint(face.face, problem, s, t);
+    return sampler(p.x, p.y, p.z);
+  };
+  const refS = 0.37 * spans.s;
+  const refT = 0.41 * spans.t;
+  const base = sample(refS, refT);
+  let scale = Math.max(1, Math.abs(base));
+  let flatS = true;
+  let flatT = true;
+  const probes = [0.13, 0.29, 0.47, 0.68, 0.86];
+  for (const fs of probes) {
+    for (const ft of probes) {
+      const s = fs * spans.s;
+      const t = ft * spans.t;
+      const value = sample(s, t);
+      scale = Math.max(scale, Math.abs(value));
+      if (Math.abs(value - sample(refS, t)) > 1e-8 * scale) flatS = false;
+      if (Math.abs(value - sample(s, refT)) > 1e-8 * scale) flatT = false;
+    }
+  }
+  let separable = Math.abs(base) > 1e-10;
+  if (separable) {
+    for (const fs of probes) {
+      for (const ft of probes) {
+        const s = fs * spans.s;
+        const t = ft * spans.t;
+        const product = sample(s, refT) * sample(refS, t);
+        if (Math.abs(sample(s, t) * base - product) > 1e-8 * scale * scale) separable = false;
+      }
+    }
+  }
+  return { sample, flatS, flatT, separable, base, refS, refT };
+}
+
+function projectModes(datum: FaceDatum, spans: { s: number; t: number }, modesS: Mode[], modesT: Mode[]): number[][] {
+  const intervals = 240;
+  const project = (mode: Mode, length: number, fn: (coord: number) => number) =>
+    simpson((coord) => fn(coord) * mode.value(coord), length, intervals) / mode.norm;
+
+  if (datum.flatT || datum.flatS || datum.separable) {
+    const alongS = datum.flatS
+      ? modesS.map((mode) => project(mode, spans.s, () => 1))
+      : modesS.map((mode) => project(mode, spans.s, (s) => datum.sample(s, datum.refT)));
+    const alongT = datum.flatT
+      ? modesT.map((mode) => project(mode, spans.t, () => 1))
+      : modesT.map((mode) => project(mode, spans.t, (t) => datum.sample(datum.refS, t)));
+    const amplitude = datum.flatS && datum.flatT ? datum.sample(datum.refS, datum.refT) : 1;
+    const scale = datum.flatS || datum.flatT ? 1 : datum.base;
+    return alongS.map((sProj) => alongT.map((tProj) => (amplitude * sProj * tProj) / scale));
+  }
+
+  const gridIntervals = 96;
+  const nS = gridIntervals;
+  const nT = gridIntervals;
+  const ds = spans.s / nS;
+  const dt = spans.t / nT;
+  const weight = (index: number, last: number) => (index === 0 || index === last ? 1 : index % 2 === 0 ? 2 : 4);
+  const valuesS = modesS.map((mode) => {
+    const row = new Float64Array(nS + 1);
+    for (let i = 0; i <= nS; i++) row[i] = mode.value(i * ds);
+    return row;
+  });
+  const valuesT = modesT.map((mode) => {
+    const row = new Float64Array(nT + 1);
+    for (let j = 0; j <= nT; j++) row[j] = mode.value(j * dt);
+    return row;
+  });
+  const data = Array.from({ length: nT + 1 }, (_, j) => {
+    const row = new Float64Array(nS + 1);
+    for (let i = 0; i <= nS; i++) row[i] = datum.sample(i * ds, j * dt);
+    return row;
+  });
+  return modesS.map((modeS, iS) =>
+    modesT.map((modeT, iT) => {
+      let sum = 0;
+      for (let j = 0; j <= nT; j++) {
+        const wt = weight(j, nT) * valuesT[iT][j];
+        let inner = 0;
+        for (let i = 0; i <= nS; i++) inner += weight(i, nS) * data[j][i] * valuesS[iS][i];
+        sum += wt * inner;
+      }
+      return ((sum * ds * dt) / 9) / (modeS.norm * modeT.norm);
+    }),
+  );
+}
+
+function faceSampler(face: FaceModel, lowFace: boolean): (x: number, y: number, z: number) => number {
+  if (face.bc.type === 'temperature') return face.temperature;
+  if (face.bc.type === 'convection') {
+    const h = face.bc.h;
+    const sign = lowFace ? 1 : -1;
+    return (x, y, z) => sign * h * face.tInf(x, y, z);
+  }
+  return () => face.axisFlux;
+}
+
+function coefficientFromProjection(
+  face: FaceModel,
+  projection: number,
   phiActive: number,
   dphiActive: number,
   k: number,
@@ -518,20 +614,17 @@ function coefficient(
 ): number {
   if (face.bc.type === 'temperature') {
     if (Math.abs(phiActive) < 1e-14) return 0;
-    return projectFace(face, problem, modeS, modeT, face.temperature) / phiActive;
+    return projection / phiActive;
   }
   if (face.bc.type === 'convection') {
     const h = face.bc.h;
     const operator = lowFace ? -k * dphiActive + h * phiActive : -k * dphiActive - h * phiActive;
-    const rhs = lowFace
-      ? projectFace(face, problem, modeS, modeT, (x, y, z) => h * face.tInf(x, y, z))
-      : projectFace(face, problem, modeS, modeT, (x, y, z) => -h * face.tInf(x, y, z));
     if (Math.abs(operator) < 1e-14) return 0;
-    return rhs / operator;
+    return projection / operator;
   }
   const slopeOperator = -k * dphiActive;
   if (Math.abs(slopeOperator) < 1e-14) return 0;
-  return projectFace(face, problem, modeS, modeT, () => face.axisFlux) / slopeOperator;
+  return projection / slopeOperator;
 }
 
 function buildSubproblem(face: FaceId, faces: Record<FaceId, FaceModel>, problem: Problem, nTerms: number): BuiltSubproblem {
@@ -550,12 +643,17 @@ function buildSubproblem(face: FaceId, faces: Record<FaceId, FaceModel>, problem
   const activeAt = activeHigh ? transverseSpan : 0;
   const spanLabel = (item: Axis) => (item === 'x' ? 'L' : item === 'y' ? 'H' : 'W');
 
+  const sampler = faceSampler(faces[face], !activeHigh);
+  const datum = describeDatum(faces[face], problem, sampler);
+  const projections = projectModes(datum, spans, modesS, modesT);
   const terms: Term3D[] = [];
-  for (const modeA of modesS) {
-    for (const modeB of modesT) {
+  for (let iA = 0; iA < modesS.length; iA++) {
+    const modeA = modesS[iA];
+    for (let iB = 0; iB < modesT.length; iB++) {
+      const modeB = modesT[iB];
       const gamma = Math.hypot(modeA.lambda, modeB.lambda);
       const end = transverse(gamma, transverseSpan, activeAt, activeHigh, far, problem.k);
-      const coeff = coefficient(faces[face], problem, modeA, modeB, end.phi, end.dphi, problem.k, !activeHigh);
+      const coeff = coefficientFromProjection(faces[face], projections[iA][iB], end.phi, end.dphi, problem.k, !activeHigh);
       terms.push({
         modeA,
         modeB,
@@ -571,6 +669,12 @@ function buildSubproblem(face: FaceId, faces: Record<FaceId, FaceModel>, problem
     face,
     axis,
     terms,
+    modesS,
+    modesT,
+    span: transverseSpan,
+    activeHigh,
+    far,
+    k: problem.k,
     info: {
       face,
       datum: datumText(faces[face]),
@@ -726,7 +830,296 @@ function liftParticular(problem: Problem): Field3D {
   };
 }
 
-function integratedBalance(problem: Problem, field: Field3D, nTerms: number): Balance3D {
+interface QuadRule {
+  nodes: number[];
+  weights: number[];
+}
+
+function quadrature(a: number, b: number, intervals: number): QuadRule {
+  const n = intervals % 2 === 0 ? intervals : intervals + 1;
+  const ds = (b - a) / n;
+  const nodes: number[] = [];
+  const weights: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    nodes.push(a + i * ds);
+    const simpsonWeight = i === 0 || i === n ? 1 : i % 2 === 0 ? 2 : 4;
+    weights.push((simpsonWeight * ds) / 3);
+  }
+  return { nodes, weights };
+}
+
+function integrateRule(grid: Float64Array, u: QuadRule, v: QuadRule): number {
+  let sum = 0;
+  let index = 0;
+  for (let j = 0; j < v.nodes.length; j++) {
+    for (let i = 0; i < u.nodes.length; i++) {
+      sum += grid[index] * u.weights[i] * v.weights[j];
+      index += 1;
+    }
+  }
+  return sum;
+}
+
+function pointOnFace(fixedAxis: Axis, fixedValue: number, uAxis: Axis, u: number, vAxis: Axis, v: number): { x: number; y: number; z: number } {
+  const point = { x: 0, y: 0, z: 0 };
+  point[fixedAxis] = fixedValue;
+  point[uAxis] = u;
+  point[vAxis] = v;
+  return point;
+}
+
+type AxisFollow = 'const' | 'u' | 'v' | 'mixed';
+
+function follow(values: Float64Array, nu: number, nv: number): AxisFollow {
+  let variesU = false;
+  let variesV = false;
+  for (let iv = 0; iv < nv; iv++) {
+    for (let iu = 0; iu < nu; iu++) {
+      if (Math.abs(values[iv * nu + iu] - values[iv * nu]) > 1e-12) variesU = true;
+      if (Math.abs(values[iv * nu + iu] - values[iu]) > 1e-12) variesV = true;
+    }
+  }
+  if (!variesU && !variesV) return 'const';
+  if (variesU && !variesV) return 'u';
+  if (!variesU && variesV) return 'v';
+  return 'mixed';
+}
+
+function modeRows(modes: Mode[], coords: number[], slope: boolean): Float64Array[] {
+  return modes.map((mode) => {
+    const row = new Float64Array(coords.length);
+    for (let i = 0; i < coords.length; i++) row[i] = slope ? mode.slope(coords[i]) : mode.value(coords[i]);
+    return row;
+  });
+}
+
+function addSubproblemDerivative(
+  sub: BuiltSubproblem,
+  want: Axis,
+  fixedAxis: Axis,
+  fixedValue: number,
+  uAxis: Axis,
+  uNodes: number[],
+  vAxis: Axis,
+  vNodes: number[],
+  grid: Float64Array,
+): void {
+  const nu = uNodes.length;
+  const nv = vNodes.length;
+  const sCoord = new Float64Array(nu * nv);
+  const tCoord = new Float64Array(nu * nv);
+  const etaCoord = new Float64Array(nu * nv);
+  for (let iv = 0; iv < nv; iv++) {
+    for (let iu = 0; iu < nu; iu++) {
+      const point = pointOnFace(fixedAxis, fixedValue, uAxis, uNodes[iu], vAxis, vNodes[iv]);
+      const at = sampleAxes(sub, point.x, point.y, point.z);
+      const index = iv * nu + iu;
+      sCoord[index] = at.s;
+      tCoord[index] = at.t;
+      etaCoord[index] = at.eta;
+    }
+  }
+
+  const sFollow = follow(sCoord, nu, nv);
+  const tFollow = follow(tCoord, nu, nv);
+  const etaFollow = follow(etaCoord, nu, nv);
+  const sCoords = sFollow === 'v' ? vNodes.map((_, iv) => sCoord[iv * nu]) : sFollow === 'u' ? uNodes.map((_, iu) => sCoord[iu]) : [sCoord[0]];
+  const tCoords = tFollow === 'v' ? vNodes.map((_, iv) => tCoord[iv * nu]) : tFollow === 'u' ? uNodes.map((_, iu) => tCoord[iu]) : [tCoord[0]];
+  const etaCoords = etaFollow === 'v' ? vNodes.map((_, iv) => etaCoord[iv * nu]) : etaFollow === 'u' ? uNodes.map((_, iu) => etaCoord[iu]) : [etaCoord[0]];
+
+  const alongHyperbolic = want === sub.axis;
+  const alongS = want === (sub.axis === 'x' ? 'y' : 'x');
+  const sRows = modeRows(sub.modesS, sCoords, alongS);
+  const tRows = modeRows(sub.modesT, tCoords, !alongHyperbolic && !alongS);
+  const nA = sub.modesS.length;
+  const nB = sub.modesT.length;
+
+  const hyp = (gamma: number, eta: number, slope: boolean) => {
+    const sample = transverse(gamma, sub.span, eta, sub.activeHigh, sub.far, sub.k);
+    return slope ? sample.dphi : sample.phi;
+  };
+
+  const hypRows = sub.terms.map((term) => {
+    const row = new Float64Array(etaCoords.length);
+    for (let i = 0; i < etaCoords.length; i++) row[i] = hyp(term.gamma, etaCoords[i], alongHyperbolic);
+    return row;
+  });
+
+  const addFactored = (
+    outerFollow: AxisFollow,
+    outerRows: Float64Array[],
+    innerFollow: AxisFollow,
+    innerRows: Float64Array[],
+    etaOnInner: boolean,
+  ) => {
+    const innerCount = innerFollow === 'v' ? nv : nu;
+    const inner = Array.from({ length: outerRows.length }, () => new Float64Array(innerCount));
+    let termIndex = 0;
+    for (let iA = 0; iA < nA; iA++) {
+      for (let iB = 0; iB < nB; iB++) {
+        const term = sub.terms[termIndex];
+        const hypRow = hypRows[termIndex];
+        termIndex += 1;
+        if (Math.abs(term.coeff) < 1e-16) continue;
+        for (let innerIndex = 0; innerIndex < innerCount; innerIndex++) {
+          const etaIndex = etaOnInner ? innerIndex : 0;
+          inner[iA][innerIndex] += term.coeff * innerRows[iB][innerIndex] * hypRow[etaOnInner ? etaIndex : 0];
+        }
+      }
+    }
+    for (let iv = 0; iv < nv; iv++) {
+      for (let iu = 0; iu < nu; iu++) {
+        const outerIndex = outerFollow === 'v' ? iv : iu;
+        const innerIndex = innerFollow === 'v' ? iv : iu;
+        let sum = 0;
+        for (let iA = 0; iA < nA; iA++) sum += outerRows[iA][outerIndex] * inner[iA][innerIndex];
+        grid[iv * nu + iu] += sum;
+      }
+    }
+  };
+
+  if (etaFollow === 'const' && sFollow === 'u' && tFollow === 'v') {
+    addFactored('u', sRows, 'v', tRows, false);
+    return;
+  }
+  if (etaFollow === 'u' && sFollow === 'const' && tFollow === 'v') {
+    // eta varies with u, so the inner sum has to carry eta. Swap roles: outer is t on v, inner is u.
+    const inner = Array.from({ length: nB }, () => new Float64Array(nu));
+    let termIndex = 0;
+    for (let iA = 0; iA < nA; iA++) {
+      const sFactor = sRows[iA][0];
+      for (let iB = 0; iB < nB; iB++) {
+        const term = sub.terms[termIndex];
+        const hypRow = hypRows[termIndex];
+        termIndex += 1;
+        if (Math.abs(term.coeff) < 1e-16) continue;
+        for (let iu = 0; iu < nu; iu++) inner[iB][iu] += term.coeff * sFactor * hypRow[iu];
+      }
+    }
+    for (let iv = 0; iv < nv; iv++) {
+      for (let iu = 0; iu < nu; iu++) {
+        let sum = 0;
+        for (let iB = 0; iB < nB; iB++) sum += tRows[iB][iv] * inner[iB][iu];
+        grid[iv * nu + iu] += sum;
+      }
+    }
+    return;
+  }
+  if (etaFollow === 'v' && sFollow === 'const' && tFollow === 'u') {
+    const inner = Array.from({ length: nB }, () => new Float64Array(nv));
+    let termIndex = 0;
+    for (let iA = 0; iA < nA; iA++) {
+      const sFactor = sRows[iA][0];
+      for (let iB = 0; iB < nB; iB++) {
+        const term = sub.terms[termIndex];
+        const hypRow = hypRows[termIndex];
+        termIndex += 1;
+        if (Math.abs(term.coeff) < 1e-16) continue;
+        for (let iv = 0; iv < nv; iv++) inner[iB][iv] += term.coeff * sFactor * hypRow[iv];
+      }
+    }
+    for (let iv = 0; iv < nv; iv++) {
+      for (let iu = 0; iu < nu; iu++) {
+        let sum = 0;
+        for (let iB = 0; iB < nB; iB++) sum += tRows[iB][iu] * inner[iB][iv];
+        grid[iv * nu + iu] += sum;
+      }
+    }
+    return;
+  }
+  if (etaFollow === 'u' && sFollow === 'v' && tFollow === 'const') {
+    const inner = Array.from({ length: nA }, () => new Float64Array(nu));
+    let termIndex = 0;
+    for (let iA = 0; iA < nA; iA++) {
+      for (let iB = 0; iB < nB; iB++) {
+        const term = sub.terms[termIndex];
+        const hypRow = hypRows[termIndex];
+        const tFactor = tRows[iB][0];
+        termIndex += 1;
+        if (Math.abs(term.coeff) < 1e-16) continue;
+        for (let iu = 0; iu < nu; iu++) inner[iA][iu] += term.coeff * tFactor * hypRow[iu];
+      }
+    }
+    for (let iv = 0; iv < nv; iv++) {
+      for (let iu = 0; iu < nu; iu++) {
+        let sum = 0;
+        for (let iA = 0; iA < nA; iA++) sum += sRows[iA][iv] * inner[iA][iu];
+        grid[iv * nu + iu] += sum;
+      }
+    }
+    return;
+  }
+  if (etaFollow === 'v' && sFollow === 'u' && tFollow === 'const') {
+    const inner = Array.from({ length: nA }, () => new Float64Array(nv));
+    let termIndex = 0;
+    for (let iA = 0; iA < nA; iA++) {
+      for (let iB = 0; iB < nB; iB++) {
+        const term = sub.terms[termIndex];
+        const hypRow = hypRows[termIndex];
+        const tFactor = tRows[iB][0];
+        termIndex += 1;
+        if (Math.abs(term.coeff) < 1e-16) continue;
+        for (let iv = 0; iv < nv; iv++) inner[iA][iv] += term.coeff * tFactor * hypRow[iv];
+      }
+    }
+    for (let iv = 0; iv < nv; iv++) {
+      for (let iu = 0; iu < nu; iu++) {
+        let sum = 0;
+        for (let iA = 0; iA < nA; iA++) sum += sRows[iA][iu] * inner[iA][iv];
+        grid[iv * nu + iu] += sum;
+      }
+    }
+    return;
+  }
+
+  for (let iv = 0; iv < nv; iv++) {
+    for (let iu = 0; iu < nu; iu++) {
+      let sum = 0;
+      let termIndex = 0;
+      const is = sFollow === 'v' ? iv : sFollow === 'u' ? iu : 0;
+      const it = tFollow === 'v' ? iv : tFollow === 'u' ? iu : 0;
+      const ie = etaFollow === 'v' ? iv : etaFollow === 'u' ? iu : 0;
+      for (let iA = 0; iA < nA; iA++) {
+        for (let iB = 0; iB < nB; iB++) {
+          const term = sub.terms[termIndex];
+          const hypValue = hypRows[termIndex][ie];
+          termIndex += 1;
+          if (Math.abs(term.coeff) < 1e-16) continue;
+          sum += term.coeff * sRows[iA][is] * tRows[iB][it] * hypValue;
+        }
+      }
+      grid[iv * nu + iu] += sum;
+    }
+  }
+}
+
+function faceFluxRate(
+  problem: Problem,
+  subs: BuiltSubproblem[],
+  want: Axis,
+  fixedAxis: Axis,
+  fixedValue: number,
+  uAxis: Axis,
+  u: QuadRule,
+  vAxis: Axis,
+  v: QuadRule,
+): number {
+  const grid = new Float64Array(u.nodes.length * v.nodes.length);
+  if (want === 'x' && problem.eGen !== 0) {
+    let index = 0;
+    for (const vv of v.nodes) {
+      for (const uu of u.nodes) {
+        const point = pointOnFace(fixedAxis, fixedValue, uAxis, uu, vAxis, vv);
+        grid[index] = -(problem.eGen / problem.k) * point.x;
+        index += 1;
+      }
+    }
+  }
+  for (const sub of subs) addSubproblemDerivative(sub, want, fixedAxis, fixedValue, uAxis, u.nodes, vAxis, v.nodes, grid);
+  return -problem.k * integrateRule(grid, u, v);
+}
+
+function integratedBalance(problem: Problem, subproblems: BuiltSubproblem[], nTerms: number): Balance3D {
   const H = problem.H ?? 0;
   const W = problem.W ?? 0;
   const insetX = 0.06 * problem.L;
@@ -740,15 +1133,15 @@ function integratedBalance(problem: Problem, field: Field3D, nTerms: number): Ba
   const x0 = insetX;
   const x1 = problem.L - insetX;
 
-  const faceIntegral = (fn: (u: number, v: number) => number, u0: number, u1: number, v0: number, v1: number) =>
-    simpsonIntegral((v) => simpsonIntegral((u) => fn(u, v), u0, u1, intervals), v0, v1, intervals);
-
-  const leftRate = faceIntegral((y, z) => field.qx(x0, y, z), y0, y1, z0, z1);
-  const rightRate = faceIntegral((y, z) => field.qx(x1, y, z), y0, y1, z0, z1);
-  const bottomRate = faceIntegral((x, z) => field.qy(x, y0, z), x0, x1, z0, z1);
-  const topRate = faceIntegral((x, z) => field.qy(x, y1, z), x0, x1, z0, z1);
-  const backRate = faceIntegral((x, y) => field.qz(x, y, z0), x0, x1, y0, y1);
-  const frontRate = faceIntegral((x, y) => field.qz(x, y, z1), x0, x1, y0, y1);
+  const ys = quadrature(y0, y1, intervals);
+  const zs = quadrature(z0, z1, intervals);
+  const xs = quadrature(x0, x1, intervals);
+  const leftRate = faceFluxRate(problem, subproblems, 'x', 'x', x0, 'y', ys, 'z', zs);
+  const rightRate = faceFluxRate(problem, subproblems, 'x', 'x', x1, 'y', ys, 'z', zs);
+  const bottomRate = faceFluxRate(problem, subproblems, 'y', 'y', y0, 'x', xs, 'z', zs);
+  const topRate = faceFluxRate(problem, subproblems, 'y', 'y', y1, 'x', xs, 'z', zs);
+  const backRate = faceFluxRate(problem, subproblems, 'z', 'z', z0, 'x', xs, 'y', ys);
+  const frontRate = faceFluxRate(problem, subproblems, 'z', 'z', z1, 'x', xs, 'y', ys);
   const generation = problem.eGen * (x1 - x0) * (y1 - y0) * (z1 - z0);
   const residual = leftRate - rightRate + bottomRate - topRate + backRate - frontRate + generation;
   const scale = Math.max(
@@ -772,7 +1165,7 @@ function integratedBalance(problem: Problem, field: Field3D, nTerms: number): Ba
   };
 }
 
-export function solve3D(problem: Problem, nTerms = 12, referenceC2 = 0): Solution3D {
+export function solve3D(problem: Problem, nTerms = DEFAULT_MODES_3D, referenceC2 = 0): Solution3D {
   const invalid = validate3D(problem);
   const empty = {
     nTerms,
@@ -841,7 +1234,7 @@ export function solve3D(problem: Problem, nTerms = 12, referenceC2 = 0): Solutio
         : 'Uniform generation is carried by the particular solution T_p(x) = −(ė_gen/(2k)) x². The remaining Laplace problem is unique.',
     nTerms,
     field,
-    balance: integratedBalance(problem, field, nTerms),
+    balance: integratedBalance(problem, built, nTerms),
     particularTex,
     changedBoundaries: transformed.changed,
     subproblems: built.map((item) => item.info),
