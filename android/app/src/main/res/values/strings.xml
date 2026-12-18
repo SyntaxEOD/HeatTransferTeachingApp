@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Conduction Workbench</string>
+    <string name="title_activity_main">Conduction Workbench</string>
+    <string name="package_name">edu.cengel.conduction</string>
+    <string name="custom_url_scheme">edu.cengel.conduction</string>
+</resources>

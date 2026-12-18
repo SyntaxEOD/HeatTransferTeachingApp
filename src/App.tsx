@@ -1,0 +1,402 @@
+import { useMemo, useState } from 'react';
+import { BcCard } from './components/BcCard';
+import { BlockScene } from './components/BlockScene';
+import { DerivationPanel } from './components/DerivationPanel';
+import { EquationCard } from './components/EquationCard';
+import { NumberField } from './components/Fields';
+import { RadialDiagram } from './components/RadialDiagram';
+import { TemperaturePlot } from './components/TemperaturePlot';
+import { WallDiagram } from './components/WallDiagram';
+import { defaultDirections, directionsFor, integrability } from './physics/assumptions';
+import { buildDerivation } from './physics/derive';
+import { PRESETS, stateFromPreset } from './physics/presets';
+import { domainOf, field, solve } from './physics/solve';
+import {
+  assumptionsOf,
+  toProblem,
+  type AppState,
+  type CoordinateSystem,
+  type Dimension,
+  type Direction,
+  type EquationMode,
+  type FaceId,
+} from './types';
+
+const DIMENSIONS: Dimension[] = ['1D', '2D', '3D'];
+const COORDINATES: { id: CoordinateSystem; label: string }[] = [
+  { id: 'cartesian', label: 'Cartesian' },
+  { id: 'cylindrical', label: 'Cylindrical' },
+  { id: 'spherical', label: 'Spherical' },
+];
+
+function directionLabel(direction: Direction): string {
+  return direction.replace('phi', 'φ').replace('theta', 'θ').replace('-', '−');
+}
+
+export function App() {
+  const [state, setState] = useState<AppState>(stateFromPreset(PRESETS[0]));
+  const problem = useMemo(() => toProblem(state), [state]);
+  const assumptions = useMemo(() => assumptionsOf(state), [state]);
+  const solution = useMemo(() => solve(problem), [problem]);
+  const derivation = useMemo(
+    () => buildDerivation(assumptions, problem, solution, state.referenceC2),
+    [assumptions, problem, solution, state.referenceC2],
+  );
+  const gate = integrability(assumptions);
+
+  const domain = useMemo(() => domainOf(problem), [problem]);
+  const fluxSense = useMemo(() => {
+    if (!gate.ok || solution.C1 === null) return null;
+    const C2 = solution.C2 ?? state.referenceC2;
+    const sample = domain.s0 === 0 ? domain.s1 / 2 : (domain.s0 + domain.s1) / 2;
+    const q = field(problem, solution.C1, C2).q(sample);
+    if (q > 1e-6) return 'positive' as const;
+    if (q < -1e-6) return 'negative' as const;
+    return 'zero' as const;
+  }, [domain.s0, domain.s1, gate.ok, problem, solution.C1, solution.C2, state.referenceC2]);
+
+  function edit(partial: Partial<AppState>) {
+    setState((current) => ({ ...current, ...partial, presetId: null }));
+  }
+
+  function selectFace(face: FaceId) {
+    setState((current) => ({ ...current, selectedFace: face }));
+    const target = face === 'left' || face === 'right' ? `bc-${face}` : 'face-note';
+    window.requestAnimationFrame(() => {
+      document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (face === 'left' || face === 'right') document.getElementById(`bc-type-${face}`)?.focus();
+    });
+  }
+
+  function setDimension(dimension: Dimension) {
+    edit({ dimension, directions: defaultDirections(state.coordinate, dimension) });
+  }
+
+  function setCoordinate(coordinate: CoordinateSystem) {
+    const radial = coordinate !== 'cartesian';
+    edit({
+      coordinate,
+      geometry: radial ? (state.geometry === 'solid' ? 'solid' : 'hollow') : 'plane',
+      dimension: '1D',
+      directions: defaultDirections(coordinate, '1D'),
+      r1: state.r1 > 0 ? state.r1 : 0.02,
+      r2: state.r2 > state.r1 ? state.r2 : Math.max(state.r1 + 0.02, 0.05),
+      selectedFace: 'left',
+    });
+  }
+
+  function toggleDirection(direction: Direction) {
+    const directions = state.directions.includes(direction)
+      ? state.directions.filter((item) => item !== direction)
+      : [...state.directions, direction];
+    edit({ directions });
+  }
+
+  function setMode(mode: EquationMode) {
+    edit({ mode });
+  }
+
+  const temperatures =
+    gate.ok && solution.C1 !== null && (solution.C2 !== null || solution.status === 'nonunique')
+      ? {
+          t0: field(problem, solution.C1, solution.C2 ?? state.referenceC2).T(domain.s0),
+          tL: field(problem, solution.C1, solution.C2 ?? state.referenceC2).T(domain.s1),
+        }
+      : null;
+  const sideFace = state.selectedFace === 'top' || state.selectedFace === 'bottom' || state.selectedFace === 'front' || state.selectedFace === 'back';
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand">
+          <span className="mark" aria-hidden="true">
+            <svg viewBox="0 0 48 48">
+              <rect x="6" y="10" width="36" height="28" rx="4" fill="#fff6ee" stroke="#1d1915" strokeWidth="2" />
+              <rect x="6" y="10" width="36" height="28" rx="4" fill="url(#mark-grad)" />
+              <defs>
+                <linearGradient id="mark-grad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stopColor="#c44512" />
+                  <stop offset="1" stopColor="#e7b15a" />
+                </linearGradient>
+              </defs>
+            </svg>
+          </span>
+          <div>
+            <p className="kicker">Heat &amp; mass transfer · Çengel notation</p>
+            <h1>Conduction Workbench</h1>
+            <p className="tagline">See the heat equation drop terms, watch boundary signs, and read T(x) or T(r).</p>
+          </div>
+        </div>
+        <div className="seg dim-toggle" role="group" aria-label="Dimension">
+          {DIMENSIONS.map((dimension) => (
+            <button key={dimension} type="button" aria-pressed={state.dimension === dimension} onClick={() => setDimension(dimension)}>
+              {dimension}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <section className="presets" aria-label="Chapter 2 presets">
+        {PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            className={state.presetId === preset.id ? 'preset is-active' : 'preset'}
+            onClick={() => setState(stateFromPreset(preset))}
+          >
+            <span>{preset.chapter}</span>
+            <strong>{preset.name}</strong>
+            <em>{preset.detail}</em>
+          </button>
+        ))}
+      </section>
+
+      <section className="setup">
+        <div className="mode" role="group" aria-label="Equation mode">
+          <button type="button" aria-pressed={state.mode === 'differential'} onClick={() => setMode('differential')}>
+            <strong>Differential heat equation</strong>
+            <small>The PDE, with terms struck as assumptions land.</small>
+          </button>
+          <button type="button" aria-pressed={state.mode === 'control-volume'} onClick={() => setMode('control-volume')}>
+            <strong>Control-volume energy balance</strong>
+            <small>Ė_in − Ė_out + Ė_gen = Ė_st, then Taylor and Fourier.</small>
+          </button>
+        </div>
+        <div className="coord-row">
+          <div className="seg coord-toggle" role="group" aria-label="Coordinate system">
+            {COORDINATES.map((coordinate) => (
+              <button
+                key={coordinate.id}
+                type="button"
+                aria-pressed={state.coordinate === coordinate.id}
+                onClick={() => setCoordinate(coordinate.id)}
+              >
+                {coordinate.label}
+              </button>
+            ))}
+          </div>
+          {state.coordinate !== 'cartesian' && (
+            <div className="seg" role="group" aria-label="Radial geometry">
+              <button type="button" aria-pressed={state.geometry === 'hollow'} onClick={() => edit({ geometry: 'hollow', selectedFace: 'left' })}>
+                Hollow
+              </button>
+              <button type="button" aria-pressed={state.geometry === 'solid'} onClick={() => edit({ geometry: 'solid', selectedFace: 'right' })}>
+                Solid
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="assumption-row">
+          <div className="seg" role="group" aria-label="Time dependence">
+            <button type="button" data-color="time" aria-pressed={state.steady} onClick={() => edit({ steady: true })}>
+              Steady
+            </button>
+            <button type="button" data-color="time" aria-pressed={!state.steady} onClick={() => edit({ steady: false })}>
+              Transient
+            </button>
+          </div>
+          <div className="seg" role="group" aria-label="Conductivity">
+            <button type="button" aria-pressed={state.constantK} onClick={() => edit({ constantK: true })}>
+              Constant k
+            </button>
+            <button type="button" aria-pressed={!state.constantK} onClick={() => edit({ constantK: false })}>
+              Variable k
+            </button>
+          </div>
+          <div className="seg" role="group" aria-label="Generation">
+            <button type="button" data-color="gen" aria-pressed={!state.generation} onClick={() => edit({ generation: false })}>
+              ė_gen = 0
+            </button>
+            <button type="button" data-color="gen" aria-pressed={state.generation} onClick={() => edit({ generation: true, eGen: state.eGen > 0 ? state.eGen : 50000 })}>
+              ė_gen &gt; 0
+            </button>
+          </div>
+          <div className="directions" role="group" aria-label="Heat transfer direction">
+            {directionsFor(state.coordinate, state.dimension).map((direction) => (
+              <button
+                key={direction}
+                type="button"
+                className="dir"
+                data-axis={direction.slice(1)}
+                aria-pressed={state.directions.includes(direction)}
+                onClick={() => toggleDirection(direction)}
+              >
+                {directionLabel(direction)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="hero">
+        {state.coordinate === 'cartesian' && state.dimension === '1D' && (
+          <WallDiagram
+            dimension={state.dimension}
+            directions={state.directions}
+            generation={state.generation}
+            eGen={state.eGen}
+            k={state.k}
+            L={state.L}
+            left={state.left}
+            right={state.right}
+            selectedFace={state.selectedFace}
+            temperatures={temperatures}
+            fluxSense={fluxSense}
+            onSelectFace={selectFace}
+          />
+        )}
+        {state.coordinate === 'cartesian' && state.dimension !== '1D' && (
+          <BlockScene
+            dimension={state.dimension}
+            directions={state.directions}
+            generation={state.generation}
+            selectedFace={state.selectedFace}
+            onSelectFace={selectFace}
+          />
+        )}
+        {state.coordinate !== 'cartesian' && (
+          <RadialDiagram
+            coordinate={state.coordinate}
+            dimension={state.dimension}
+            directions={state.directions}
+            geometry={state.geometry === 'solid' ? 'solid' : 'hollow'}
+            generation={state.generation}
+            eGen={state.eGen}
+            k={state.k}
+            r1={state.r1}
+            r2={state.r2}
+            left={state.left}
+            right={state.right}
+            selectedFace={state.selectedFace}
+            temperatures={temperatures}
+            fluxSense={fluxSense}
+            onSelectFace={selectFace}
+          />
+        )}
+        <TemperaturePlot
+          problem={problem}
+          solution={solution}
+          integrable={gate.ok}
+          reason={gate.reason}
+          referenceC2={state.referenceC2}
+          onReferenceC2={(referenceC2) => setState((current) => ({ ...current, referenceC2 }))}
+        />
+      </section>
+
+      <section className="params" aria-label="Body properties">
+        {state.coordinate === 'cartesian' ? (
+          <NumberField
+            label="thickness"
+            symbol="L"
+            value={state.L}
+            unit="m"
+            min={0.02}
+            max={0.4}
+            step={0.005}
+            decimals={3}
+            onChange={(L) => edit({ L })}
+          />
+        ) : state.geometry === 'solid' ? (
+          <NumberField
+            label="outer radius"
+            symbol={'r_0'}
+            value={state.r2}
+            unit="m"
+            min={0.005}
+            max={0.3}
+            step={0.005}
+            decimals={3}
+            onChange={(r2) => edit({ r2 })}
+          />
+        ) : (
+          <>
+            <NumberField
+              label="inner radius"
+              symbol={'r_1'}
+              value={state.r1}
+              unit="m"
+              min={0.005}
+              max={0.2}
+              step={0.005}
+              decimals={3}
+              onChange={(r1) => edit({ r1, r2: Math.max(state.r2, r1 + 0.005) })}
+            />
+            <NumberField
+              label="outer radius"
+              symbol={'r_2'}
+              value={state.r2}
+              unit="m"
+              min={0.01}
+              max={0.3}
+              step={0.005}
+              decimals={3}
+              onChange={(r2) => edit({ r2, r1: Math.min(state.r1, r2 - 0.005) })}
+            />
+          </>
+        )}
+        <NumberField
+          label="conductivity"
+          symbol="k"
+          value={state.k}
+          unit="W/m·°C"
+          min={0.2}
+          max={80}
+          step={0.1}
+          decimals={2}
+          onChange={(k) => edit({ k })}
+        />
+        <NumberField
+          label="generation"
+          symbol={'\\dot{e}_{\\text{gen}}'}
+          value={state.eGen}
+          unit="W/m³"
+          min={0}
+          max={400000}
+          step={1000}
+          decimals={0}
+          disabled={!state.generation}
+          onChange={(eGen) => edit({ eGen })}
+        />
+      </section>
+
+      <EquationCard
+        mode={state.mode}
+        assumptions={assumptions}
+        selectedTerm={state.selectedTerm}
+        onSelectTerm={(selectedTerm) => setState((current) => ({ ...current, selectedTerm }))}
+      />
+
+      {sideFace && (
+        <p id="face-note" className="banner note">
+          This {state.selectedFace} face marks the {state.selectedFace === 'top' || state.selectedFace === 'bottom' ? 'y' : 'z'} direction.
+          The arrow chips add or remove that term in the heat equation. The closed-form profile is still the 1-D solution between the two faces that bound x.
+        </p>
+      )}
+
+      <section className="bc-grid">
+        <BcCard
+          face="left"
+          coordinate={state.coordinate}
+          geometry={state.geometry}
+          bc={state.left}
+          selected={state.selectedFace === 'left'}
+          onChange={(left) => edit({ left, selectedFace: 'left' })}
+        />
+        <BcCard
+          face="right"
+          coordinate={state.coordinate}
+          geometry={state.geometry}
+          bc={state.right}
+          selected={state.selectedFace === 'right'}
+          onChange={(right) => edit({ right, selectedFace: 'right' })}
+        />
+      </section>
+
+      <DerivationPanel derivation={derivation} />
+
+      <footer className="colophon">
+        Notation follows Yunus A. Çengel, <em>Heat and Mass Transfer</em>. Closed form covers the steady constant-k plane wall and the steady constant-k cylinder and sphere, hollow or solid. Q̇ is in watts, q̇ in W/m², ė_gen in W/m³.
+      </footer>
+    </div>
+  );
+}

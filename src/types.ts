@@ -1,0 +1,125 @@
+export type Dimension = '1D' | '2D' | '3D';
+export type EquationMode = 'differential' | 'control-volume';
+export type CoordinateSystem = 'cartesian' | 'cylindrical' | 'spherical';
+export type Geometry = 'plane' | 'hollow' | 'solid';
+export type Axis = 'x' | 'y' | 'z' | 'r' | 'phi' | 'theta';
+export type Direction =
+  | '+x'
+  | '-x'
+  | '+y'
+  | '-y'
+  | '+z'
+  | '-z'
+  | '+r'
+  | '-r'
+  | '+phi'
+  | '-phi'
+  | '+theta'
+  | '-theta';
+export type FaceId = 'left' | 'right' | 'top' | 'bottom' | 'front' | 'back';
+export type FluxDirection = 'into' | 'out';
+
+export type BoundaryCondition =
+  | { type: 'temperature'; T: number }
+  | { type: 'flux'; q: number; direction: FluxDirection }
+  | { type: 'insulated' }
+  | { type: 'symmetry' }
+  | { type: 'convection'; h: number; Tinf: number };
+
+export interface Problem {
+  L: number;
+  k: number;
+  /** Uniform volumetric generation. Zero when the generation assumption is off. */
+  eGen: number;
+  left: BoundaryCondition;
+  right: BoundaryCondition;
+  /** Omitted problems are the original Cartesian plane wall. */
+  coordinate?: CoordinateSystem;
+  geometry?: Geometry;
+  r1?: number;
+  r2?: number;
+}
+
+export interface AppState {
+  presetId: string | null;
+  coordinate: CoordinateSystem;
+  geometry: Geometry;
+  dimension: Dimension;
+  mode: EquationMode;
+  steady: boolean;
+  constantK: boolean;
+  generation: boolean;
+  directions: Direction[];
+  L: number;
+  r1: number;
+  r2: number;
+  k: number;
+  /** Stored magnitude. Ignored by the solver while generation is off. */
+  eGen: number;
+  left: BoundaryCondition;
+  right: BoundaryCondition;
+  selectedFace: FaceId;
+  selectedTerm: string | null;
+  /** Additive constant used only when the Neumann problem is non-unique. */
+  referenceC2: number;
+}
+
+export interface Assumptions {
+  coordinate: CoordinateSystem;
+  dimension: Dimension;
+  steady: boolean;
+  constantK: boolean;
+  generation: boolean;
+  directions: Direction[];
+}
+
+export const BC_LABEL: Record<BoundaryCondition['type'], string> = {
+  temperature: 'Specified temperature',
+  flux: 'Specified heat flux',
+  insulated: 'Insulated / adiabatic',
+  symmetry: 'Thermal symmetry',
+  convection: 'Convection',
+};
+
+export function defaultBoundary(type: BoundaryCondition['type'], face: FaceId): BoundaryCondition {
+  const inner = face === 'left' || face === 'bottom' || face === 'front';
+  switch (type) {
+    case 'temperature':
+      return { type, T: inner ? 180 : 40 };
+    case 'flux':
+      return { type, q: 1000, direction: inner ? 'into' : 'out' };
+    case 'insulated':
+      return { type: 'insulated' };
+    case 'symmetry':
+      return { type: 'symmetry' };
+    case 'convection':
+      return { type, h: inner ? 40 : 25, Tinf: inner ? 90 : 20 };
+  }
+}
+
+export function toProblem(state: AppState): Problem {
+  const radial = state.coordinate !== 'cartesian';
+  const solid = radial && state.geometry === 'solid';
+  return {
+    coordinate: state.coordinate,
+    geometry: radial ? (solid ? 'solid' : 'hollow') : 'plane',
+    L: state.L,
+    r1: solid ? 0 : state.r1,
+    r2: radial ? state.r2 : state.L,
+    k: state.k,
+    eGen: state.generation ? state.eGen : 0,
+    left: solid ? { type: 'symmetry' } : state.left,
+    right: state.right,
+  };
+}
+
+export function assumptionsOf(state: AppState): Assumptions {
+  return {
+    coordinate: state.coordinate,
+    dimension: state.dimension,
+    steady: state.steady,
+    constantK: state.constantK,
+    generation: state.generation,
+    directions: state.directions,
+  };
+}
