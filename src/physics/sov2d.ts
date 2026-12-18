@@ -25,6 +25,8 @@ export interface Balance2D {
   tex: string;
   residual: number;
   readout: string;
+  /** Plain-English meaning of the residual. */
+  note: string;
 }
 
 export interface SubproblemInfo {
@@ -97,11 +99,17 @@ function homogeneousOf(bc: BoundaryCondition): Homogeneous {
 }
 
 function formatResidual(value: number): string {
-    const abs = Math.abs(value);
+  const abs = Math.abs(value);
   if (abs >= 100000) return value.toExponential(3);
   const digits = abs >= 100 ? 2 : 4;
   const text = value.toFixed(digits);
   return text.includes('.') ? text.replace(/\.?0+$/, '') : text;
+}
+
+function signedResidual(value: number): string {
+  const text = formatResidual(Math.abs(value));
+  if (text === '0') return '+ 0';
+  return value < 0 ? `− ${text}` : `+ ${text}`;
 }
 
 function validate2D(problem: Problem): string | null {
@@ -150,6 +158,10 @@ export function globalBalance2D(problem: Problem): Balance2D | null {
     tex: 'H\\left[\\dot{q}_x(0)-\\dot{q}_x(L)\\right] + L\\left[\\dot{q}_y(0)-\\dot{q}_y(H)\\right] + \\dot{e}_{\\text{gen}} L H',
     residual,
     readout: `${formatResidual(H)}[${formatResidual(qx0)} − ${formatResidual(qxL)}] + ${formatResidual(problem.L)}[${formatResidual(qy0)} − ${formatResidual(qyH)}] + ${formatResidual(generation)} = ${formatResidual(residual)} W/m`,
+    note:
+      Math.abs(residual) <= 1e-7 * Math.max(1, Math.abs(generation), Math.abs(H * qx0), Math.abs(problem.L * qy0))
+        ? 'The residual is the heat rate per unit depth left over after the edge fluxes and generation are added. It is zero, so the imposed fluxes can coexist in steady state.'
+        : 'The residual is the heat rate per unit depth left over after the edge fluxes and generation are added. It is not zero, so these flux conditions contradict steady state.',
   };
 }
 
@@ -730,42 +742,44 @@ function liftParticular(problem: Problem): Field2D {
   };
 }
 
+function simpsonIntegral(fn: (s: number) => number, a: number, b: number, intervals: number): number {
+  const n = intervals % 2 === 0 ? intervals : intervals + 1;
+  const ds = (b - a) / n;
+  let sum = fn(a) + fn(b);
+  for (let i = 1; i < n; i++) sum += fn(a + i * ds) * (i % 2 === 0 ? 2 : 4);
+  return (sum * ds) / 3;
+}
+
 /**
- * Heat-rate balance from the solved field, per unit depth.
- * A truncated series has a singular flux at a corner where two specified
- * temperatures disagree, so the contour is inset by a few percent. The
- * interior field is divergence-free, and the inset residual still closes
- * when the edge data are consistent.
+ * Heat-rate balance of the solved series, per unit depth.
+ * The contour is inset because a truncated series cannot follow the singular
+ * corner flux where two specified temperatures disagree. Simpson quadrature
+ * is used so the displayed residual is the series remainder, not a coarse
+ * sampling error. Each term of the series is harmonic, so a fine integral
+ * of the interior flux closes when the edge data are consistent.
  */
 function integratedBalance(problem: Problem, field: Field2D): Balance2D {
   const H = problem.H ?? 0;
   const insetX = 0.04 * problem.L;
   const insetY = 0.04 * H;
-  const samples = 240;
-  let left = 0;
-  let right = 0;
-  let bottom = 0;
-  let top = 0;
-  for (let i = 0; i < samples; i++) {
-    const y = insetY + ((i + 0.5) * (H - 2 * insetY)) / samples;
-    const x = insetX + ((i + 0.5) * (problem.L - 2 * insetX)) / samples;
-    left += field.qx(insetX, y);
-    right += field.qx(problem.L - insetX, y);
-    bottom += field.qy(x, insetY);
-    top += field.qy(x, H - insetY);
-  }
-  const qx0 = left / samples;
-  const qxL = right / samples;
-  const qy0 = bottom / samples;
-  const qyH = top / samples;
+  const intervals = 256;
+  const leftRate = simpsonIntegral((y) => field.qx(insetX, y), insetY, H - insetY, intervals);
+  const rightRate = simpsonIntegral((y) => field.qx(problem.L - insetX, y), insetY, H - insetY, intervals);
+  const bottomRate = simpsonIntegral((x) => field.qy(x, insetY), insetX, problem.L - insetX, intervals);
+  const topRate = simpsonIntegral((x) => field.qy(x, H - insetY), insetX, problem.L - insetX, intervals);
   const width = H - 2 * insetY;
   const length = problem.L - 2 * insetX;
   const generation = problem.eGen * length * width;
-  const residual = width * (qx0 - qxL) + length * (qy0 - qyH) + generation;
+  const residual = leftRate - rightRate + bottomRate - topRate + generation;
+  const scale = Math.max(1, Math.abs(leftRate), Math.abs(rightRate), Math.abs(bottomRate), Math.abs(topRate), Math.abs(generation));
+  const closed = Math.abs(residual) <= 1e-3 * scale;
   return {
-    tex: 'H\\left[\\dot{q}_x(0)-\\dot{q}_x(L)\\right] + L\\left[\\dot{q}_y(0)-\\dot{q}_y(H)\\right] + \\dot{e}_{\\text{gen}} L H',
+    tex: '\\oint \\dot{q}_n\\, ds + \\dot{e}_{\\text{gen}} A',
     residual,
-    readout: `${formatResidual(width)}[${formatResidual(qx0)} − ${formatResidual(qxL)}] + ${formatResidual(length)}[${formatResidual(qy0)} − ${formatResidual(qyH)}] + ${formatResidual(generation)} = ${formatResidual(residual)} W/m, on a contour inset from the edges`,
+    readout: `${signedResidual(leftRate)} ${signedResidual(-rightRate)} ${signedResidual(bottomRate)} ${signedResidual(-topRate)} ${signedResidual(generation)} = ${formatResidual(residual)} W/m`,
+    note: closed
+      ? `The residual is the net heat rate per unit depth left inside a contour inset 4% from the edges, after adding the heat the series carries across that contour and the generation inside it. It is ${formatResidual(residual)} W/m, small beside the heat rates on the contour, so this series satisfies the steady energy balance. The contour sits inside the plate because a truncated series cannot represent the unbounded flux at a corner where two edge temperatures disagree. A residual near zero means the interior heat rates close; it is the leftover of the balance, not a second temperature.`
+      : `The residual is the net heat rate per unit depth left inside a contour inset 4% from the edges, after adding the heat the series carries across that contour and the generation inside it. It is ${formatResidual(residual)} W/m, which is not small beside the heat rates on the contour, so this series has not yet closed the steady energy balance.`,
   };
 }
 

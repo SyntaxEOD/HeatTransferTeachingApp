@@ -212,9 +212,12 @@ export function FieldPlot({
             </p>
           </div>
           {solution.balance && (
-            <p className="balance">
-              <Tex math={solution.balance.tex} /> = {solution.balance.readout}
-            </p>
+            <>
+              <p className="balance">
+                <Tex math={solution.balance.tex} /> = {solution.balance.readout}
+              </p>
+              <p className="caption balance-note">{solution.balance.note}</p>
+            </>
           )}
         </>
       )}

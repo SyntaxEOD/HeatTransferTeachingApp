@@ -261,6 +261,23 @@ function faceNormal(corners: Vec[]): Vec {
   return cross.map((value) => value / length) as Vec;
 }
 
+/** Fit the plate in the drawing so its width and height follow L and H. */
+function plateBox(L: number, H: number): { x: number; y: number; width: number; height: number } {
+  const maxW = 560;
+  const maxH = 340;
+  const length = Math.max(L, 1e-6);
+  const height = Math.max(H, 1e-6);
+  const scale = Math.min(maxW / length, maxH / height);
+  const width = length * scale;
+  const drawnH = height * scale;
+  return {
+    x: (1000 - width) / 2,
+    y: 150 + (maxH - drawnH) / 2,
+    width,
+    height: drawnH,
+  };
+}
+
 function Plate({
   directions,
   generation,
@@ -278,18 +295,41 @@ function Plate({
   selectedFace: FaceId;
   onSelectFace: (face: FaceId) => void;
 }) {
+  const plate = plateBox(L, H);
+  const midY = ((plate.y + plate.height / 2) / 640) * 100;
   const chips: { id: FaceId; style: CSSProperties }[] = [
-    { id: 'left', style: { left: '1.5%', top: '38%' } },
-    { id: 'right', style: { right: '1.5%', top: '38%' } },
+    { id: 'left', style: { left: '1.5%', top: `${Math.min(62, Math.max(18, midY - 8))}%` } },
+    { id: 'right', style: { right: '1.5%', top: `${Math.min(62, Math.max(18, midY - 8))}%` } },
     { id: 'top', style: { left: '40%', top: '1%' } },
     { id: 'bottom', style: { left: '40%', bottom: '2%' } },
   ];
+  const shortPlate = plate.height < 180;
+  const plusX = {
+    x1: plate.x + plate.width * 0.22,
+    x2: plate.x + plate.width * 0.78,
+    y: plate.y + plate.height * 0.38,
+  };
+  const minusX = {
+    x1: plate.x + plate.width * 0.78,
+    x2: plate.x + plate.width * 0.22,
+    y: plate.y + plate.height * 0.62,
+  };
+  const plusY = {
+    x: plate.x + plate.width * 0.36,
+    y1: plate.y + plate.height * 0.78,
+    y2: plate.y + plate.height * 0.24,
+  };
+  const minusY = {
+    x: plate.x + plate.width * 0.64,
+    y1: plate.y + plate.height * 0.24,
+    y2: plate.y + plate.height * 0.78,
+  };
   return (
     <section className="card diagram-card">
       <header className="card-head">
         <p className="kicker">Physical setup</p>
         <h2>2-D cross-section</h2>
-        <p className="lede">Click any edge to edit its boundary condition. Each edge is labeled with the condition assigned to it.</p>
+        <p className="lede">Click any edge to edit its boundary condition. Each edge is labeled with the condition assigned to it. The drawing uses the same L to H ratio as the inputs.</p>
       </header>
       <div className="stage">
         <svg viewBox="0 0 1000 640" role="img" aria-label="Two-dimensional plate">
@@ -298,48 +338,57 @@ function Plate({
               <path d="M0 0 L10 5 L0 10 Z" fill="#1d1915" />
             </marker>
           </defs>
-          <rect x="250" y="170" width="500" height="280" rx="10" fill="#e7a15a" stroke="#2a241f" strokeWidth="3" />
-          {selectedFace === 'left' && <rect x="238" y="158" width="28" height="304" rx="6" fill="none" stroke="#c44512" strokeWidth="5" />}
-          {selectedFace === 'right' && <rect x="734" y="158" width="28" height="304" rx="6" fill="none" stroke="#c44512" strokeWidth="5" />}
-          {selectedFace === 'top' && <rect x="238" y="158" width="524" height="28" rx="6" fill="none" stroke="#0e6b66" strokeWidth="5" />}
-          {selectedFace === 'bottom' && <rect x="238" y="434" width="524" height="28" rx="6" fill="none" stroke="#0e6b66" strokeWidth="5" />}
+          <rect x={plate.x} y={plate.y} width={plate.width} height={plate.height} rx="10" fill="#e7a15a" stroke="#2a241f" strokeWidth="3" />
+          {selectedFace === 'left' && <rect x={plate.x - 12} y={plate.y - 12} width="28" height={plate.height + 24} rx="6" fill="none" stroke="#c44512" strokeWidth="5" />}
+          {selectedFace === 'right' && <rect x={plate.x + plate.width - 16} y={plate.y - 12} width="28" height={plate.height + 24} rx="6" fill="none" stroke="#c44512" strokeWidth="5" />}
+          {selectedFace === 'top' && <rect x={plate.x - 12} y={plate.y - 12} width={plate.width + 24} height="28" rx="6" fill="none" stroke="#0e6b66" strokeWidth="5" />}
+          {selectedFace === 'bottom' && <rect x={plate.x - 12} y={plate.y + plate.height - 16} width={plate.width + 24} height="28" rx="6" fill="none" stroke="#0e6b66" strokeWidth="5" />}
           {directions.includes('+x') && (
             <g>
-              <line x1="340" y1="250" x2="660" y2="250" stroke="#1d1915" strokeWidth="4" markerEnd="url(#plate-arrow)" />
-              <text x="600" y="234" fill="#1d1915" fontSize="22" fontWeight="700">+x</text>
+              <line x1={plusX.x1} y1={plusX.y} x2={plusX.x2} y2={plusX.y} stroke="#1d1915" strokeWidth="4" markerEnd="url(#plate-arrow)" />
+              <text x={(plusX.x1 + plusX.x2) / 2} y={shortPlate ? plate.y - 10 : plusX.y - 14} textAnchor="middle" fill="#1d1915" fontSize="22" fontWeight="700">+x</text>
             </g>
           )}
           {directions.includes('-x') && (
             <g>
-              <line x1="660" y1="300" x2="340" y2="300" stroke="#1d1915" strokeWidth="4" markerEnd="url(#plate-arrow)" />
-              <text x="350" y="324" fill="#1d1915" fontSize="22" fontWeight="700">−x</text>
+              <line x1={minusX.x1} y1={minusX.y} x2={minusX.x2} y2={minusX.y} stroke="#1d1915" strokeWidth="4" markerEnd="url(#plate-arrow)" />
+              <text x={(minusX.x1 + minusX.x2) / 2} y={minusX.y + 26} textAnchor="middle" fill="#1d1915" fontSize="22" fontWeight="700">−x</text>
             </g>
           )}
           {directions.includes('+y') && (
             <g>
-              <line x1="430" y1="410" x2="430" y2="210" stroke="#0e6b66" strokeWidth="4" markerEnd="url(#plate-arrow)" />
-              <text x="442" y="236" fill="#0e6b66" fontSize="22" fontWeight="700">+y</text>
+              <line x1={plusY.x} y1={plusY.y1} x2={plusY.x} y2={plusY.y2} stroke="#0e6b66" strokeWidth="4" markerEnd="url(#plate-arrow)" />
+              <text
+                x={shortPlate ? plate.x + 8 : plusY.x - 14}
+                y={shortPlate ? plate.y + plate.height + 24 : plusY.y1 + 6}
+                textAnchor={shortPlate ? 'start' : 'end'}
+                fill="#0e6b66"
+                fontSize="22"
+                fontWeight="700"
+              >
+                +y
+              </text>
             </g>
           )}
           {directions.includes('-y') && (
             <g>
-              <line x1="570" y1="210" x2="570" y2="410" stroke="#0e6b66" strokeWidth="4" markerEnd="url(#plate-arrow)" />
-              <text x="582" y="400" fill="#0e6b66" fontSize="22" fontWeight="700">−y</text>
+              <line x1={minusY.x} y1={minusY.y1} x2={minusY.x} y2={minusY.y2} stroke="#0e6b66" strokeWidth="4" markerEnd="url(#plate-arrow)" />
+              <text x={minusY.x + 16} y={minusY.y1 + 28} fill="#0e6b66" fontSize="22" fontWeight="700">−y</text>
             </g>
           )}
           {generation &&
             [0.35, 0.5, 0.65].map((fx) =>
               [0.35, 0.65].map((fy) => (
-                <g key={`${fx}-${fy}`} transform={`translate(${250 + 500 * fx} ${170 + 280 * fy})`} opacity="0.5">
+                <g key={`${fx}-${fy}`} transform={`translate(${plate.x + plate.width * fx} ${plate.y + plate.height * fy})`} opacity="0.5">
                   <line x1="-7" y1="0" x2="7" y2="0" stroke="#1d1915" strokeWidth="2" />
                   <line x1="0" y1="-7" x2="0" y2="7" stroke="#1d1915" strokeWidth="2" />
                 </g>
               )),
             )}
-          <rect x="40" y="170" width="200" height="280" fill="transparent" className="hit" onClick={() => onSelectFace('left')} />
-          <rect x="760" y="170" width="200" height="280" fill="transparent" className="hit" onClick={() => onSelectFace('right')} />
-          <rect x="250" y="40" width="500" height="120" fill="transparent" className="hit" onClick={() => onSelectFace('top')} />
-          <rect x="250" y="460" width="500" height="140" fill="transparent" className="hit" onClick={() => onSelectFace('bottom')} />
+          <rect x={Math.max(8, plate.x - 200)} y={plate.y} width={Math.max(40, plate.x - 16)} height={plate.height} fill="transparent" className="hit" onClick={() => onSelectFace('left')} />
+          <rect x={plate.x + plate.width + 8} y={plate.y} width={Math.max(40, 992 - (plate.x + plate.width + 8))} height={plate.height} fill="transparent" className="hit" onClick={() => onSelectFace('right')} />
+          <rect x={plate.x} y={8} width={plate.width} height={Math.max(24, plate.y - 16)} fill="transparent" className="hit" onClick={() => onSelectFace('top')} />
+          <rect x={plate.x} y={plate.y + plate.height + 8} width={plate.width} height={Math.max(24, 632 - (plate.y + plate.height + 8))} fill="transparent" className="hit" onClick={() => onSelectFace('bottom')} />
         </svg>
         <div className="face-row">
           {chips.map((chip) => {
@@ -366,7 +415,7 @@ function Plate({
         <span>L = {formatPlain(L, 3)} m</span>
         <span>H = {formatPlain(H, 3)} m</span>
       </div>
-      <p className="caption">Plate in the x–y plane. Each edge carries its own boundary condition. The contour plot is the steady field when the plate is steady and k is constant.</p>
+      <p className="caption">Plate in the x–y plane. The drawn width and height follow L and H. Each edge carries its own boundary condition. The contour plot is the steady field when the plate is steady and k is constant.</p>
     </section>
   );
 }

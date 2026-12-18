@@ -9,12 +9,20 @@ import { translate } from './translate';
 
 const E = '\\dot{e}_{\\text{gen}}';
 
+export interface StruckTerm {
+  tex: string;
+  joiner: '' | '+' | '-' | '=';
+  dropped: boolean;
+}
+
 export interface DerivationStep {
   id: string;
   index: string;
   title: string;
   prose: string;
   math: string[];
+  /** Full equation with dropped terms struck through, drawn above the math lines. */
+  struck?: StruckTerm[];
 }
 
 export interface Derivation {
@@ -56,7 +64,7 @@ export function buildDerivation(
     };
   }
   if (assumptions.coordinate === 'cartesian' && assumptions.dimension === '2D') {
-    return buildDerivation2D(problem, solve2D(problem, nTerms, referenceC2), referenceC2);
+    return buildDerivation2D(assumptions, problem, solve2D(problem, nTerms, referenceC2), referenceC2);
   }
   if ((problem.coordinate ?? 'cartesian') !== 'cartesian') {
     return buildRadialDerivation(problem, solution, referenceC2, gate.reason);

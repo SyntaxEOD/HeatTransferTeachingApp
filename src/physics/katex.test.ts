@@ -237,6 +237,7 @@ describe('KaTeX audit', () => {
     for (const step of plate.steps) {
       addProse(step.prose, math);
       for (const tex of step.math) addTex(tex, math);
+      for (const term of step.struck ?? []) addTex(term.tex, math);
     }
 
     for (const coordinate of coordinates) {

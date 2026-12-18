@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { finiteDifference2D } from './fd2d';
 import { field, solve } from './solve';
+import { buildDerivation2D } from './derive2d';
 import { displayTemperature, rectangleProblem, solve2D } from './sov2d';
 import type { Problem } from '../types';
 
@@ -181,6 +182,60 @@ describe('Cartesian 2-D separation of variables', () => {
     expect(open.status).toBe('nosolution');
     expect(open.message).toContain('global balance');
     expect(open.field).toBeNull();
+  });
+
+  it('closes the inset energy balance of the hot-top series at 40 terms', () => {
+    const problem = rectangleProblem({
+      L: 0.2,
+      H: 0.12,
+      k: 15,
+      eGen: 0,
+      left: { type: 'temperature', T: 20 },
+      right: { type: 'temperature', T: 20 },
+      bottom: { type: 'temperature', T: 20 },
+      top: { type: 'temperature', T: 120 },
+    });
+    const solved = solve2D(problem, 40);
+    expect(solved.balance).not.toBeNull();
+    expect(Math.abs(solved.balance!.residual)).toBeLessThan(0.05);
+    expect(solved.balance!.note.toLowerCase()).toContain('residual');
+    expect(solved.balance!.tex).toContain('\\oint');
+  });
+
+  it('writes each 2-D edge as a function of the face coordinate', () => {
+    const problem = rectangleProblem({
+      L: 0.2,
+      H: 0.12,
+      k: 15,
+      eGen: 0,
+      left: { type: 'temperature', T: 20 },
+      right: { type: 'temperature', T: 20 },
+      bottom: { type: 'temperature', T: 20 },
+      top: { type: 'temperature', T: 120 },
+    });
+    const derivation = buildDerivation2D(
+      {
+        coordinate: 'cartesian',
+        dimension: '2D',
+        steady: true,
+        constantK: true,
+        generation: false,
+        directions: ['+x', '+y'],
+      },
+      problem,
+      solve2D(problem, 8),
+      40,
+    );
+    const equation = derivation.steps[0];
+    expect(equation.struck?.some((term) => term.dropped && term.tex.includes('z'))).toBe(true);
+    expect(equation.struck?.some((term) => term.dropped && term.tex.includes('\\partial t'))).toBe(true);
+    expect(equation.struck?.some((term) => !term.dropped && term.tex.includes('x'))).toBe(true);
+    const bcs = derivation.steps[1].math.join('\n');
+    expect(bcs).toContain('T\\!\\left(0, y\\right) = T_1');
+    expect(bcs).toContain('T\\!\\left(L, y\\right) = T_2');
+    expect(bcs).toContain('T\\!\\left(x, 0\\right) = T_3');
+    expect(bcs).toContain('T\\!\\left(x, H\\right) = T_4');
+    expect(bcs).toContain('-k');
   });
 
   it('keeps an all-insulated plate with generation from inventing a steady field', () => {

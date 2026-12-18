@@ -1,9 +1,9 @@
-import type { FaceId, Problem } from '../types';
-import { faceStation } from './faces';
+import type { Assumptions, BoundaryCondition, FaceId, Problem } from '../types';
+import { differentialTerms } from './equation';
+import { faceAxis, faceSymbols, isLowFace } from './faces';
 import { formatKatex, formatPlain } from './format';
 import { solve2D, type Solution2D } from './sov2d';
-import { translate } from './translate';
-import type { Derivation, DerivationStep } from './derive';
+import type { Derivation, DerivationStep, StruckTerm } from './derive';
 
 const E = '\\dot{e}_{\\text{gen}}';
 const FACES: FaceId[] = ['left', 'right', 'bottom', 'top'];
@@ -15,14 +15,91 @@ function bcOf(problem: Problem, face: FaceId) {
   return problem.top ?? { type: 'insulated' as const };
 }
 
+/** Face coordinate pair, for example (0, y) on the left edge. */
+function facePoint(face: FaceId): string {
+  if (face === 'left') return '0, y';
+  if (face === 'right') return 'L, y';
+  if (face === 'bottom') return 'x, 0';
+  return 'x, H';
+}
+
+function faceStationTex(face: FaceId): string {
+  if (face === 'left') return 'x=0';
+  if (face === 'right') return 'x=L';
+  if (face === 'bottom') return 'y=0';
+  return 'y=H';
+}
+
+function slopeAt(face: FaceId): string {
+  const axis = faceAxis(face);
+  return `\\left.\\dfrac{\\partial T}{\\partial ${axis}}\\right|_{${faceStationTex(face)}}`;
+}
+
+function fourierAt(face: FaceId): string {
+  const axis = faceAxis(face);
+  return `\\dot{q}_{${axis}}\\!\\left(${facePoint(face)}\\right) = -k ${slopeAt(face)}`;
+}
+
+/**
+ * Each edge as a function of the coordinate that runs along that edge,
+ * followed by Fourier’s law with the sign of that face.
+ */
 function faceMath(problem: Problem): string[] {
   return FACES.flatMap((face) => {
-    const translation = translate(face, bcOf(problem, face));
-    return translation.finalTex.map((tex) => `\\text{${faceStation(face).replace(' = ', '=')}:}\\quad ${tex}`);
+    const bc: BoundaryCondition = bcOf(problem, face);
+    const point = facePoint(face);
+    const axis = faceAxis(face);
+    const symbols = faceSymbols(face);
+    const low = isLowFace(face);
+    const lines: string[] = [];
+
+    switch (bc.type) {
+      case 'temperature':
+        lines.push(`T\\!\\left(${point}\\right) = ${symbols.T}`);
+        lines.push(fourierAt(face));
+        break;
+      case 'insulated':
+      case 'symmetry':
+        lines.push(`${slopeAt(face)} = 0`);
+        lines.push(`\\dot{q}_{${axis}}\\!\\left(${point}\\right) = 0`);
+        lines.push(fourierAt(face));
+        break;
+      case 'flux': {
+        const into = bc.direction === 'into';
+        const positive = low ? into : !into;
+        const sign = positive ? '+' : '-';
+        lines.push(`\\dot{q}_{${axis}}\\!\\left(${point}\\right) = ${sign}${symbols.q}`);
+        lines.push(`-k ${slopeAt(face)} = ${sign}${symbols.q}`);
+        break;
+      }
+      case 'convection':
+        if (low) {
+          lines.push(`\\dot{q}_{${axis}}\\!\\left(${point}\\right) = ${symbols.h}\\left(${symbols.Tinf}-T\\!\\left(${point}\\right)\\right)`);
+          lines.push(`-k ${slopeAt(face)} = ${symbols.h}\\left(${symbols.Tinf}-T\\!\\left(${point}\\right)\\right)`);
+        } else {
+          lines.push(`\\dot{q}_{${axis}}\\!\\left(${point}\\right) = ${symbols.h}\\left(T\\!\\left(${point}\\right)-${symbols.Tinf}\\right)`);
+          lines.push(`-k ${slopeAt(face)} = ${symbols.h}\\left(T\\!\\left(${point}\\right)-${symbols.Tinf}\\right)`);
+        }
+        break;
+    }
+    return lines;
   });
 }
 
-export function buildDerivation2D(problem: Problem, solution: Solution2D, referenceC2: number): Derivation {
+function struckEquation(assumptions: Assumptions): StruckTerm[] {
+  return differentialTerms(assumptions).map((term) => ({
+    tex: term.tex,
+    joiner: term.joiner,
+    dropped: term.dropped,
+  }));
+}
+
+export function buildDerivation2D(
+  assumptions: Assumptions,
+  problem: Problem,
+  solution: Solution2D,
+  referenceC2: number,
+): Derivation {
   const H = problem.H ?? 0;
   const steps: DerivationStep[] = [];
 
@@ -34,11 +111,12 @@ export function buildDerivation2D(problem: Problem, solution: Solution2D, refere
   steps.push({
     id: 'equation',
     index: '1',
-    title: 'Reduced governing equation',
+    title: 'Heat equation with the dropped terms struck',
     prose:
       problem.eGen === 0
-        ? 'Steady, two-dimensional, constant-k conduction with no generation leaves Laplace’s equation on the rectangle. The z term and the storage term have already dropped. Temperature still depends on both x and y, so the equation is not an ordinary differential equation and cannot be integrated twice the way the 1-D wall is.'
-        : 'Steady, two-dimensional, constant-k conduction with uniform generation leaves Poisson’s equation. Heat is free to move in x and in y. The generation term stays as ė_gen/k.',
+        ? 'Start from the full heat equation. Steady state strikes the storage term, so α drops out. Two-dimensional conduction in the x–y plane strikes the z term. No generation strikes ė_gen/k. The surviving equation is Laplace’s equation on the rectangle. Temperature still depends on both x and y, so the equation is not an ordinary differential equation and cannot be integrated twice the way the 1-D wall is.'
+        : 'Start from the full heat equation. Steady state strikes the storage term, so α drops out. Two-dimensional conduction in the x–y plane strikes the z term. Uniform generation stays as ė_gen/k, and the surviving equation is Poisson’s equation. Heat is free to move in x and in y.',
+    struck: struckEquation(assumptions),
     math: [reduced],
   });
 
@@ -47,7 +125,7 @@ export function buildDerivation2D(problem: Problem, solution: Solution2D, refere
     index: '2',
     title: 'Boundary conditions in mathematical form',
     prose:
-      'Each edge keeps the sign from Fourier’s law. On a low-coordinate edge, heat entering the plate is a positive axis flux. On a high-coordinate edge, heat entering the plate is a negative axis flux. These are the same four statements written on the boundary cards.',
+      'Each edge is written as a function of the coordinate that runs along that edge. The left edge is T(0, y), the right edge is T(L, y), the bottom is T(x, 0), and the top is T(x, H). Fourier’s law keeps its minus sign on every face: q̇_x = −k ∂T/∂x and q̇_y = −k ∂T/∂y. On a low-coordinate edge, heat entering the plate is a positive axis flux. On a high-coordinate edge, heat entering the plate is a negative axis flux.',
     math: faceMath(problem),
   });
 
@@ -59,8 +137,8 @@ export function buildDerivation2D(problem: Problem, solution: Solution2D, refere
       title: 'Global energy balance',
       prose:
         solution.status === 'nosolution'
-          ? `Every edge prescribes a heat flux, or is insulated or a symmetry plane. A steady field can exist only when the heat entering the rectangle, plus generation, equals the heat leaving. ${solution.message}`
-          : `Every edge prescribes a heat flux, or is insulated or a symmetry plane. The global balance closes, so a steady field exists. ${solution.message}`,
+          ? `Every edge prescribes a heat flux, or is insulated or a symmetry plane. A steady field can exist only when the heat entering the rectangle, plus generation, equals the heat leaving. ${balance?.note ?? ''} ${solution.message}`
+          : `Every edge prescribes a heat flux, or is insulated or a symmetry plane. The global balance closes, so a steady field exists. ${balance?.note ?? ''} ${solution.message}`,
       math: balance
         ? [balance.tex + ' = 0', `\\text{residual} = ${formatKatex(balance.residual)}\\ \\text{W/m}`]
         : ['\\text{The flux balance could not be formed.}'],
@@ -109,7 +187,7 @@ export function buildDerivation2D(problem: Problem, solution: Solution2D, refere
       ? ['\\theta(x,y) = 0']
       : solution.subproblems.map(
           (item, index) =>
-            `\\theta_{${index + 1}}:\\ \\text{nonhomogeneous on } ${faceStation(item.face).replace(' = ', '=')}`,
+            `\\theta_{${index + 1}}:\\ \\text{nonhomogeneous on the } ${item.face} \\text{ edge}`,
         );
 
   steps.push({
@@ -186,7 +264,10 @@ export function buildDerivation2D(problem: Problem, solution: Solution2D, refere
   const checkIndex = problem.eGen !== 0 ? '8' : '7';
   const checkMath: string[] = [];
   if (solution.balance) {
-    checkMath.push(solution.balance.tex, `\\text{inset residual} = ${formatKatex(solution.balance.residual)}\\ \\text{W/m}`);
+    checkMath.push(
+      solution.balance.tex + ' = 0',
+      `\\text{residual} = ${formatKatex(solution.balance.residual)}\\ \\text{W/m}`,
+    );
   }
   checkMath.push(
     '\\text{If the top and bottom edges are insulated, } T \\text{ does not depend on } y \\text{ and the field matches the 1-D wall.}',
@@ -197,14 +278,18 @@ export function buildDerivation2D(problem: Problem, solution: Solution2D, refere
       ? solution.cornerNotes.join(' ')
       : 'No pair of adjacent edges imposes two different specified temperatures.';
 
+  const balanceProse = solution.balance
+    ? solution.balance.note
+    : 'The energy balance could not be formed from this series.';
+
   steps.push({
     id: 'checks',
     index: checkIndex,
     title: 'Checks',
     prose:
       solution.cornerNotes.length > 0
-        ? `Three checks close the solution. The energy balance is evaluated on a contour just inside the edges, because a truncated series cannot represent the singular corner flux. ${cornerProse} Insulating the edges that the 1-D wall does not have recovers the 1-D profile.`
-        : `The energy balance is evaluated on a contour just inside the edges. ${cornerProse} If the top and bottom edges are insulated, the field has to collapse to the 1-D wall with the same left and right conditions.`,
+        ? `${balanceProse} ${cornerProse} Insulating the edges that the 1-D wall does not have recovers the 1-D profile.`
+        : `${balanceProse} ${cornerProse} If the top and bottom edges are insulated, the field has to collapse to the 1-D wall with the same left and right conditions.`,
     math: checkMath,
   });
 
@@ -218,5 +303,17 @@ export function buildDerivation2D(problem: Problem, solution: Solution2D, refere
 
 /** Used by the KaTeX audit so every 2-D expression is rendered once. */
 export function derivation2DForAudit(problem: Problem): Derivation {
-  return buildDerivation2D(problem, solve2D(problem, 8), 40);
+  return buildDerivation2D(
+    {
+      coordinate: 'cartesian',
+      dimension: '2D',
+      steady: true,
+      constantK: true,
+      generation: problem.eGen !== 0,
+      directions: ['+x', '+y'],
+    },
+    problem,
+    solve2D(problem, 8),
+    40,
+  );
 }
