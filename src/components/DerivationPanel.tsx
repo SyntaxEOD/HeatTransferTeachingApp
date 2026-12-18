@@ -8,7 +8,9 @@ export function DerivationPanel({ derivation }: { derivation: Derivation }) {
         <p className="kicker">Integration</p>
         <h2>Step-by-step T({derivation.variable})</h2>
         <p className="lede">
-          Five steps from the reduced ODE to the temperature and the heat flux. Signs are the same ones on the boundary cards.
+          {derivation.variable === 'x, y'
+            ? 'From the reduced equation to the series for T(x, y). Signs are the same ones on the boundary cards.'
+            : 'Five steps from the reduced ODE to the temperature and the heat flux. Signs are the same ones on the boundary cards.'}
         </p>
       </header>
       {!derivation.available && <p className="banner note">{derivation.reason}</p>}

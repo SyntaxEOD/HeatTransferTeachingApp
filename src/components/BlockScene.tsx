@@ -366,7 +366,7 @@ function Plate({
         <span>L = {formatPlain(L, 3)} m</span>
         <span>H = {formatPlain(H, 3)} m</span>
       </div>
-      <p className="caption">Plate in the x–y plane. Heat arrows are the directions you turned on, not a solved 2-D flux field.</p>
+      <p className="caption">Plate in the x–y plane. Each edge carries its own boundary condition. The contour plot is the steady field when the plate is steady and k is constant.</p>
     </section>
   );
 }
