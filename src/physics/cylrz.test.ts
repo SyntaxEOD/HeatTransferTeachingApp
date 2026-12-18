@@ -47,6 +47,26 @@ describe('cylindrical T(r, z)', () => {
     expect(solved.field!.T(0.02, 0.118)).toBeGreaterThan(90);
   });
 
+  it('raises the interior of a finite cylinder with generation above the cold surfaces', () => {
+    const problem = finiteCylinderProblem({
+      geometry: 'solid',
+      r2: 0.05,
+      H: 0.12,
+      k: 8,
+      eGen: 180000,
+      left: { type: 'symmetry' },
+      right: { type: 'temperature', T: 20 },
+      bottom: { type: 'temperature', T: 20 },
+      top: { type: 'temperature', T: 20 },
+    });
+    const solved = solveCylRZ(problem, 24);
+    expect(solved.status).toBe('unique');
+    expect(solved.particularTex).toMatch(/4k/);
+    expect(solved.changedBoundaries.length).toBeGreaterThan(0);
+    expect(solved.field!.T(0.01, 0.06)).toBeGreaterThan(24);
+    expect(solved.field!.T(0.049, 0.06)).toBeLessThan(24);
+  });
+
   it('matches the 1-D cylinder with generation when the ends are insulated', () => {
     const problem = finiteCylinderProblem({
       geometry: 'solid',

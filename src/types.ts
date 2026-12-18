@@ -39,6 +39,10 @@ export interface Problem {
   /** Polar angle θ from the +z axis, in radians. π is a full sphere. */
   thetaMax?: number;
   radialPlane?: RadialPlane;
+  /** Added to the outer sphere temperature as polarAmp · cos θ. Zero keeps the surface uniform. */
+  polarAmp?: number;
+  /** Added to the outer sphere temperature as azimuthAmp · sin θ cos φ. */
+  azimuthAmp?: number;
   k: number;
   /** Uniform volumetric generation. Zero when the generation assumption is off. */
   eGen: number;
@@ -73,6 +77,8 @@ export interface AppState {
   phiMax: number;
   thetaMax: number;
   radialPlane: RadialPlane;
+  polarAmp: number;
+  azimuthAmp: number;
   r1: number;
   r2: number;
   k: number;
@@ -135,6 +141,8 @@ export function toProblem(state: AppState): Problem {
     phiMax: state.phiMax,
     thetaMax: state.thetaMax,
     radialPlane: state.radialPlane,
+    polarAmp: state.polarAmp,
+    azimuthAmp: state.azimuthAmp,
     r1: solid ? 0 : state.r1,
     r2: radial ? state.r2 : state.L,
     k: state.k,

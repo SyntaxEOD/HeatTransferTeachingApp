@@ -553,6 +553,32 @@ export function App() {
             onChange={(degrees) => edit({ thetaMax: (degrees * Math.PI) / 180 })}
           />
         )}
+        {state.coordinate === 'spherical' && state.dimension !== '1D' && state.right.type === 'temperature' && state.thetaMax > Math.PI - 1e-6 && (
+          <NumberField
+            label="polar variation"
+            symbol={'\\Delta T_\\theta'}
+            value={state.polarAmp}
+            unit="°C"
+            min={-80}
+            max={80}
+            step={1}
+            decimals={0}
+            onChange={(polarAmp) => edit({ polarAmp })}
+          />
+        )}
+        {state.coordinate === 'spherical' && state.dimension === '3D' && state.right.type === 'temperature' && state.thetaMax > Math.PI - 1e-6 && (
+          <NumberField
+            label="azimuth variation"
+            symbol={'\\Delta T_\\phi'}
+            value={state.azimuthAmp}
+            unit="°C"
+            min={-80}
+            max={80}
+            step={1}
+            decimals={0}
+            onChange={(azimuthAmp) => edit({ azimuthAmp })}
+          />
+        )}
         <NumberField
           label="conductivity"
           symbol="k"

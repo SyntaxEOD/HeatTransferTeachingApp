@@ -93,6 +93,118 @@ function asymptoticY(order: number, x: number): number {
   return Math.sqrt(2 / (Math.PI * x)) * (p * Math.sin(chi) + q * Math.cos(chi));
 }
 
+function logGamma(z: number): number {
+  const cof = [
+    76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155,
+    0.1208650973866179e-2, -0.5395239384953e-5,
+  ];
+  let x = z;
+  let y = z;
+  let tmp = x + 5.5;
+  tmp -= (x + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (const c of cof) {
+    y += 1;
+    ser += c / y;
+  }
+  return -tmp + Math.log((2.5066282746310005 * ser) / x);
+}
+
+function gamma(z: number): number {
+  if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gamma(1 - z));
+  return Math.exp(logGamma(z));
+}
+
+function besselJSeriesNu(order: number, x: number): number {
+  const half = x / 2;
+  let term = half ** order / gamma(order + 1);
+  let sum = term;
+  for (let k = 1; k < 90; k++) {
+    term *= (-half * half) / (k * (k + order));
+    sum += term;
+    if (Math.abs(term) < 1e-15 * (Math.abs(sum) + 1e-30)) break;
+  }
+  return sum;
+}
+
+/** Bessel function of the first kind for a real order, including a sector order nπ/Φ. */
+export function besselJnu(order: number, x: number): number {
+  if (Math.abs(order - Math.round(order)) < 1e-12) return besselJ(Math.round(order), x);
+  if (x === 0) return order > 0 ? 0 : order === 0 ? 1 : Number.POSITIVE_INFINITY;
+  if (x < 0) return Number.NaN;
+  if (x > 18 + Math.abs(order)) return asymptoticJ(order, x);
+  return besselJSeriesNu(order, x);
+}
+
+/** Bessel function of the second kind for a real order. */
+export function besselYnu(order: number, x: number): number {
+  if (Math.abs(order - Math.round(order)) < 1e-10) return besselY(Math.round(order), x);
+  if (!(x > 0)) return Number.NEGATIVE_INFINITY;
+  if (x > 18 + Math.abs(order)) return asymptoticY(order, x);
+  const sine = Math.sin(order * Math.PI);
+  return (besselJnu(order, x) * Math.cos(order * Math.PI) - besselJnu(-order, x)) / sine;
+}
+
+function modifiedISeriesNu(order: number, x: number): number {
+  const half = x / 2;
+  let term = half ** order / gamma(order + 1);
+  let sum = term;
+  for (let k = 1; k < 90; k++) {
+    term *= (half * half) / (k * (k + order));
+    sum += term;
+    if (Math.abs(term) < 1e-15 * (Math.abs(sum) + 1e-30)) break;
+  }
+  return sum;
+}
+
+/** Modified Bessel I_ν. scaled returns e^(−x) I_ν(x). */
+export function besselInu(order: number, x: number, scaled = false): number {
+  if (Math.abs(order - Math.round(order)) < 1e-12) return besselI(Math.round(order), x, scaled);
+  const ax = Math.abs(x);
+  if (ax === 0) return order === 0 ? 1 : 0;
+  let value: number;
+  if (ax < 22 + Math.abs(order)) {
+    value = modifiedISeriesNu(order, ax);
+    if (scaled) value *= Math.exp(-ax);
+  } else {
+    const mu = 4 * order * order;
+    let term = 1;
+    let sum = 1;
+    for (let k = 1; k < 12; k++) {
+      term *= -(mu - (2 * k - 1) * (2 * k - 1)) / (k * 8 * ax);
+      sum += term;
+    }
+    const scaledValue = sum / Math.sqrt(2 * Math.PI * ax);
+    value = scaled ? scaledValue : scaledValue * Math.exp(ax);
+  }
+  return value;
+}
+
+/** Modified Bessel K_ν. scaled returns e^x K_ν(x). */
+export function besselKnu(order: number, x: number, scaled = false): number {
+  const nu = Math.abs(order);
+  if (Math.abs(nu - Math.round(nu)) < 1e-10) return besselK(Math.round(nu), x, scaled);
+  order = nu;
+  if (!(x > 0)) return Number.POSITIVE_INFINITY;
+  let value: number;
+  if (x < 16 + Math.abs(order)) {
+    const sine = Math.sin(order * Math.PI);
+    value = (Math.PI / 2) * (besselInu(-order, x) - besselInu(order, x)) / sine;
+    if (scaled) value *= Math.exp(x);
+  } else {
+    const mu = 4 * order * order;
+    let term = 1;
+    let sum = 1;
+    for (let k = 1; k < 12; k++) {
+      term *= (mu - (2 * k - 1) * (2 * k - 1)) / (k * 8 * x);
+      sum += term;
+    }
+    const scaledValue = sum * Math.sqrt(Math.PI / (2 * x));
+    value = scaled ? scaledValue : scaledValue * Math.exp(-x);
+  }
+  return value;
+}
+
 /** Bessel function of the first kind, integer order. */
 export function besselJ(order: number, x: number): number {
   const n = Math.abs(Math.round(order));

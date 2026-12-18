@@ -73,7 +73,15 @@ function faceLine(problem: Problem, face: FaceId, assumptions: Assumptions): str
               : face === 'back'
                 ? '\\phi=0'
                 : '\\phi=\\Phi';
-  if (problem.geometry === 'solid' && face === 'left') return '\\text{At } r=0:\\quad \\partial T/\\partial r = 0';
+  if (problem.geometry === 'solid' && face === 'left') {
+    const sector = (problem.phiMax ?? Math.PI * 2) < Math.PI * 2 - 1e-9 && problem.coordinate === 'cylindrical';
+    return sector
+      ? '\\text{At } r=0:\\quad T \\text{ stays bounded. The angle } \\phi \\text{ is undefined on the axis.}'
+      : '\\text{At } r=0:\\quad \\partial T/\\partial r = 0';
+  }
+  if (face === 'right' && problem.coordinate === 'spherical' && bc.type === 'temperature' && (Math.abs(problem.polarAmp ?? 0) > 0 || Math.abs(problem.azimuthAmp ?? 0) > 0)) {
+    return `T\\!\\left(r_2,\\theta,\\phi\\right) = ${formatKatex(bc.T)} + ${formatKatex(problem.polarAmp ?? 0)}\\cos\\theta + ${formatKatex(problem.azimuthAmp ?? 0)}\\sin\\theta\\cos\\phi`;
+  }
   if (bc.type === 'temperature') return `T\\!\\left(${station}\\right) = ${formatKatex(bc.T)}`;
   if (bc.type === 'insulated' || bc.type === 'symmetry') return `\\left.\\dfrac{\\partial T}{\\partial n}\\right|_{${station}} = 0`;
   if (bc.type === 'flux') {
@@ -150,9 +158,10 @@ export function buildRadialMultiDerivation(
       index: solution.allFlux ? '4' : '3',
       title: 'Particular solution for generation',
       prose:
-        assumptions.coordinate === 'spherical'
+        (assumptions.coordinate === 'spherical'
           ? 'Uniform generation is removed by T_p(r) = −(ė_gen/(6k)) r². That choice satisfies the spherical Poisson equation. It changes a specified surface temperature and a specified radial flux, because T_p and its slope are not zero on a surface of fixed radius.'
-          : 'Uniform generation is removed by T_p(r) = −(ė_gen/(4k)) r². That choice satisfies the cylindrical Poisson equation. It changes a specified radial temperature and a specified radial flux. An end at fixed z keeps a zero axial slope, so an insulated end stays homogeneous.',
+          : 'Uniform generation is removed by T_p(r) = −(ė_gen/(4k)) r². That choice satisfies the cylindrical Poisson equation. It changes a specified radial temperature and a specified radial flux. An end at fixed z keeps a zero axial slope, so an insulated end stays homogeneous.') +
+        (solution.changedBoundaries.length ? ` ${solution.changedBoundaries.join(' ')}` : ''),
       math: [
         solution.particularTex ??
           (assumptions.coordinate === 'spherical'

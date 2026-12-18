@@ -45,7 +45,15 @@ function displayT(problem: Problem, solution: RadialSolution, r: number, a: numb
   const { r1, r2, solid } = radii(problem);
   const onOuter = Math.abs(r - r2) <= 1e-9;
   const onInner = !solid && Math.abs(r - r1) <= 1e-9;
-  const radial = onOuter ? specified(problem, 'right') : onInner ? specified(problem, 'left') : null;
+  let radial = onOuter ? specified(problem, 'right') : onInner ? specified(problem, 'left') : null;
+  if (onOuter && radial !== null && problem.coordinate === 'spherical') {
+    const theta = a;
+    const phi = b;
+    radial =
+      radial +
+      (problem.polarAmp ?? 0) * Math.cos(theta) +
+      (problem.azimuthAmp ?? 0) * Math.sin(theta) * Math.cos(phi);
+  }
   let other: number | null = null;
   if (solution.layout === 'rz' || solution.layout === 'rphiz') {
     const H = cylinderLength(problem);
