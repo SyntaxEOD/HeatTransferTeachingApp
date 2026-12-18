@@ -1,4 +1,5 @@
 import type { BoundaryCondition, CoordinateSystem, Dimension, Direction, FaceId } from '../types';
+import { faceStation, faceSummary } from '../physics/faces';
 import { formatPlain } from '../physics/format';
 
 interface RadialDiagramProps {
@@ -13,6 +14,11 @@ interface RadialDiagramProps {
   r2: number;
   left: BoundaryCondition;
   right: BoundaryCondition;
+  bottom?: BoundaryCondition;
+  top?: BoundaryCondition;
+  back?: BoundaryCondition;
+  front?: BoundaryCondition;
+  faces?: FaceId[];
   selectedFace: FaceId;
   temperatures: { t0: number; tL: number } | null;
   fluxSense: 'positive' | 'negative' | 'zero' | null;
@@ -29,21 +35,6 @@ function heatColor(t: number, lo: number, hi: number): string {
   return `rgb(${rgb.join(',')})`;
 }
 
-function faceTitle(bc: BoundaryCondition): string {
-  switch (bc.type) {
-    case 'temperature':
-      return `${formatPlain(bc.T, 0)} °C`;
-    case 'flux':
-      return bc.direction === 'into' ? 'Flux in' : 'Flux out';
-    case 'insulated':
-      return 'Adiabatic';
-    case 'symmetry':
-      return 'Symmetry';
-    case 'convection':
-      return `h = ${formatPlain(bc.h, 0)}`;
-  }
-}
-
 export function RadialDiagram({
   coordinate,
   dimension,
@@ -56,6 +47,11 @@ export function RadialDiagram({
   r2,
   left,
   right,
+  bottom,
+  top,
+  back,
+  front,
+  faces = ['left', 'right'],
   selectedFace,
   temperatures,
   fluxSense,
@@ -157,24 +153,24 @@ export function RadialDiagram({
           <circle cx={cx} cy={cy} r={solid ? 28 : Math.max(inner, 18)} fill="transparent" className="hit" onClick={() => onSelectFace('left')} />
         </svg>
         <div className="face-row">
-          <button
-            type="button"
-            className={selectedFace === 'left' ? 'face-chip is-selected' : 'face-chip'}
-            style={{ left: '2%', top: '12%' }}
-            onClick={() => onSelectFace('left')}
-          >
-            <span>{solid ? 'r = 0' : 'r = r₁'}</span>
-            <strong>{solid ? 'Symmetry' : faceTitle(left)}</strong>
-          </button>
-          <button
-            type="button"
-            className={selectedFace === 'right' ? 'face-chip is-selected right' : 'face-chip right'}
-            style={{ right: '2%', top: '12%' }}
-            onClick={() => onSelectFace('right')}
-          >
-            <span>{solid ? 'r = r₀' : 'r = r₂'}</span>
-            <strong>{faceTitle(right)}</strong>
-          </button>
+          {faces.map((face, index) => {
+            const bc =
+              face === 'left' ? left : face === 'right' ? right : face === 'bottom' ? bottom : face === 'top' ? top : face === 'back' ? back : front;
+            const summary = face === 'left' && solid ? { title: 'Symmetry', lines: [] as string[] } : faceSummary(bc ?? { type: 'insulated' }, face);
+            const station = faceStation(face, coordinate, { geometry: solid ? 'solid' : 'hollow' });
+            return (
+              <button
+                key={face}
+                type="button"
+                className={selectedFace === face ? 'face-chip is-selected' : 'face-chip'}
+                style={{ left: `${4 + (index % 3) * 32}%`, top: index < 3 ? '8%' : '78%' }}
+                onClick={() => onSelectFace(face)}
+              >
+                <span>{station}</span>
+                <strong>{summary.title}</strong>
+              </button>
+            );
+          })}
         </div>
       </div>
       <div className="wall-meta">

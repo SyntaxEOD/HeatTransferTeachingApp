@@ -23,8 +23,10 @@ export function translate(
 ): Translation {
   const coordinate = place?.coordinate ?? 'cartesian';
   if (coordinate !== 'cartesian') {
-    const radial: 'left' | 'right' = face === 'right' ? 'right' : 'left';
-    return radialFace(radial, bc, coordinate, place?.geometry ?? 'hollow');
+    if (face === 'left' || face === 'right') {
+      return radialFace(face, bc, coordinate, place?.geometry ?? 'hollow');
+    }
+    return curvedSide(face, bc, coordinate);
   }
   if (face === 'left') return left(bc);
   if (face === 'right') return right(bc);
@@ -479,4 +481,85 @@ function cartesianSide(face: FaceId, bc: BoundaryCondition): Translation {
           : `-k${dT} = ${symbols.h}\\left(T-${symbols.Tinf}\\right)`,
       };
   }
+}
+
+function curvedSide(face: FaceId, bc: BoundaryCondition, coordinate: CoordinateSystem): Translation {
+  const axis = face === 'back' || face === 'front' ? '\\phi' : face === 'top' && coordinate === 'spherical' ? '\\theta' : 'z';
+  const plain = face === 'back' || face === 'front' ? 'φ' : face === 'top' && coordinate === 'spherical' ? 'θ' : 'z';
+  const low = face === 'bottom' || face === 'back';
+  const station =
+    face === 'bottom' ? 'z = 0' : face === 'top' && coordinate === 'spherical' ? '\\theta = \\Theta' : face === 'top' ? 'z = H' : face === 'back' ? '\\phi = 0' : '\\phi = \\Phi';
+  const symbols = faceSymbols(face);
+  const q = `\\dot{q}_{${plain === 'φ' ? '\\phi' : plain === 'θ' ? '\\theta' : 'z'}}`;
+  const slope = `\\left.\\dfrac{\\partial T}{\\partial ${axis}}\\right|_{${station}}`;
+  if (bc.type === 'temperature') {
+    return {
+      name: 'Specified temperature',
+      physical: `This surface is held at a prescribed temperature $${symbols.T}$.`,
+      balanceProse: 'A specified temperature is already the boundary condition. The surface energy balance is not needed to write it.',
+      balanceTex: [],
+      fourierProse: `Fourier’s law is not needed to state the temperature. Once T is known, the flux uses the minus sign: the ${plain} flux is proportional to −∂T/∂${plain}.`,
+      fourierTex: [`${q} = -\\dfrac{k}{${axis === 'z' ? '1' : 'r'}} ${slope}`],
+      finalProse: 'The mathematical boundary condition is the assigned temperature.',
+      finalTex: [`T\\!\\left(${station}\\right) = ${symbols.T}`],
+      substitutedTex: `T\\!\\left(${station}\\right) = ${symbols.T}`,
+    };
+  }
+  if (bc.type === 'insulated' || bc.type === 'symmetry') {
+    return {
+      name: bc.type === 'insulated' ? 'Insulated / adiabatic' : 'Thermal symmetry',
+      physical:
+        bc.type === 'insulated'
+          ? 'This surface is perfectly insulated. No heat crosses it.'
+          : 'This surface is a symmetry plane. The temperature mirrors across it, so no heat crosses it.',
+      balanceProse: 'A closed surface stores nothing, so the conduction flux through it is zero.',
+      balanceTex: [`${q} = 0`],
+      fourierProse: `Fourier’s law says the ${plain} flux is proportional to −∂T/∂${plain}. Setting the flux to zero forces the derivative itself to zero. The minus sign multiplies zero.`,
+      fourierTex: [`-k ${slope} = 0`],
+      finalProse: 'The boundary condition is a zero slope normal to the surface.',
+      finalTex: [`${slope} = 0`],
+      substitutedTex: `${slope} = 0`,
+    };
+  }
+  if (bc.type === 'flux') {
+    const into = bc.direction === 'into';
+    const positive = low ? into : !into;
+    const sign = positive ? '+' : '-';
+    return {
+      name: into ? 'Heat flux into the body' : 'Heat flux out of the body',
+      physical: into
+        ? `Heat enters this surface, heading into the material, with magnitude $${symbols.q}$.`
+        : `Heat leaves this surface with magnitude $${symbols.q}$.`,
+      balanceProse: low
+        ? `On this low-coordinate face the positive ${plain} direction points into the material, so heat entering is a positive ${plain} flux.`
+        : `On this high-coordinate face the positive ${plain} direction points out of the material, so heat entering is a negative ${plain} flux.`,
+      balanceTex: [`${q} = ${sign}${symbols.q}`],
+      fourierProse: `Fourier’s law replaces the flux by a derivative with a minus sign. The into/out choice sets the sign of the ${plain} component. Fourier’s minus sign stays.`,
+      fourierTex: [`${q} = ${sign}${symbols.q}`, `${slope} = ${positive ? '-' : '+'}\\dfrac{${symbols.q}}{k}`],
+      finalProse: 'The mathematical boundary condition equates the conduction flux to the imposed flux.',
+      finalTex: [`${q} = ${sign}${symbols.q}`],
+      substitutedTex: `${q} = ${sign}${symbols.q}`,
+    };
+  }
+  return {
+    name: 'Convection',
+    physical: `Fluid at $${symbols.Tinf}$ exchanges heat with this surface through $${symbols.h}$.`,
+    balanceProse: low
+      ? `On this low-coordinate face the positive ${plain} direction points into the material, so heat received from the fluid is $${symbols.h}(T_\\infty - T)$.`
+      : `On this high-coordinate face the positive ${plain} direction points out of the material, so heat lost to the fluid is $${symbols.h}(T - T_\\infty)$.`,
+    balanceTex: low
+      ? [`${q} = ${symbols.h}\\left(${symbols.Tinf}-T\\right)`]
+      : [`${q} = ${symbols.h}\\left(T-${symbols.Tinf}\\right)`],
+    fourierProse: `Replace the ${plain} flux with Fourier’s law. The minus sign in front of k stays. What changes between the two faces is the order of T and the fluid temperature.`,
+    fourierTex: low
+      ? [`${q} = ${symbols.h}\\left(${symbols.Tinf}-T\\right)`]
+      : [`${q} = ${symbols.h}\\left(T-${symbols.Tinf}\\right)`],
+    finalProse: 'This Robin condition ties the surface temperature to the fluid temperature.',
+    finalTex: low
+      ? [`${q} = ${symbols.h}\\left(${symbols.Tinf}-T\\right)`]
+      : [`${q} = ${symbols.h}\\left(T-${symbols.Tinf}\\right)`],
+    substitutedTex: low
+      ? `${q} = ${symbols.h}\\left(${symbols.Tinf}-T\\right)`
+      : `${q} = ${symbols.h}\\left(T-${symbols.Tinf}\\right)`,
+  };
 }

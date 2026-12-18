@@ -1,5 +1,5 @@
 import { BC_LABEL, defaultBoundary, type BoundaryCondition, type CoordinateSystem, type FaceId, type Geometry } from '../types';
-import { faceStation, faceSymbols, faceTitle } from '../physics/faces';
+import { faceStation, faceSymbols, faceTitle, type FaceQuery } from '../physics/faces';
 import { translate } from '../physics/translate';
 import { NumberField } from './Fields';
 import { MathBlock, Prose } from './Tex';
@@ -8,6 +8,8 @@ interface BcCardProps {
   face: FaceId;
   coordinate: CoordinateSystem;
   geometry: Geometry;
+  dimension?: '1D' | '2D' | '3D';
+  query?: FaceQuery;
   bc: BoundaryCondition;
   selected: boolean;
   onChange: (bc: BoundaryCondition) => void;
@@ -15,28 +17,15 @@ interface BcCardProps {
 
 const TYPES = Object.keys(BC_LABEL) as BoundaryCondition['type'][];
 
-export function BcCard({ face, coordinate, geometry, bc, selected, onChange }: BcCardProps) {
+export function BcCard({ face, coordinate, geometry, dimension = '1D', query, bc, selected, onChange }: BcCardProps) {
   const radial = coordinate !== 'cartesian';
   const solidCenter = radial && geometry === 'solid' && face === 'left';
   const shown = solidCenter ? ({ type: 'symmetry' } as const) : bc;
   const translation = translate(face, shown, { coordinate, geometry });
-  const symbols = faceSymbols(radial ? (face === 'right' ? 'right' : 'left') : face);
-  const station = !radial
-    ? faceStation(face)
-    : solidCenter
-      ? 'r = 0'
-      : face === 'left'
-        ? 'r = r₁'
-        : geometry === 'solid'
-          ? 'r = r₀'
-          : 'r = r₂';
-  const title = !radial
-    ? faceTitle(face)
-    : solidCenter
-      ? 'Centerline'
-      : face === 'left'
-        ? 'Inner surface'
-        : 'Outer surface';
+  const symbols = faceSymbols(face);
+  const place = { geometry, ...query };
+  const station = faceStation(face, coordinate, place);
+  const title = faceTitle(face, coordinate, dimension, place);
 
   return (
     <article id={`bc-${face}`} className={selected ? 'card bc-card is-selected' : 'card bc-card'}>

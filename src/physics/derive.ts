@@ -3,6 +3,7 @@ import { integrability } from './assumptions';
 import { algebra } from './algebra';
 import { buildDerivation2D } from './derive2d';
 import { buildDerivation3D } from './derive3d';
+import { buildRadialMultiDerivation } from './deriveRadial';
 import { formatKatex, formatPlain, polynomialTex } from './format';
 import { domainOf, field, type Solution } from './solve';
 import { solve2D } from './sov2d';
@@ -30,7 +31,7 @@ export interface DerivationStep {
 export interface Derivation {
   available: boolean;
   reason: string;
-  variable: 'x' | 'r' | 'x, y' | 'x, y, z';
+  variable: 'x' | 'r' | 'x, y' | 'x, y, z' | 'r, z' | 'r, φ' | 'r, φ, z' | 'r, θ' | 'r, θ, φ';
   steps: DerivationStep[];
 }
 
@@ -68,7 +69,15 @@ export function buildDerivation(
             : assumptions.dimension === '2D'
               ? 'x, y'
               : 'x'
-          : 'r',
+          : assumptions.dimension === '1D'
+            ? 'r'
+            : assumptions.coordinate === 'spherical'
+              ? assumptions.dimension === '3D'
+                ? 'r, θ, φ'
+                : 'r, θ'
+              : assumptions.dimension === '3D'
+                ? 'r, φ, z'
+                : 'r, z',
       steps: [],
     };
   }
@@ -77,6 +86,9 @@ export function buildDerivation(
   }
   if (assumptions.coordinate === 'cartesian' && assumptions.dimension === '2D') {
     return buildDerivation2D(assumptions, problem, solve2D(problem, nTerms, referenceC2), referenceC2);
+  }
+  if ((problem.coordinate ?? 'cartesian') !== 'cartesian' && assumptions.dimension !== '1D') {
+    return buildRadialMultiDerivation(assumptions, problem, referenceC2, nTerms);
   }
   if ((problem.coordinate ?? 'cartesian') !== 'cartesian') {
     return buildRadialDerivation(problem, solution, referenceC2, gate.reason);

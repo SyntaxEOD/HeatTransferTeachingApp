@@ -3,7 +3,7 @@ import type { Assumptions, Axis, CoordinateSystem, Dimension, Direction } from '
 export function axesFor(coordinate: CoordinateSystem, dimension: Dimension): Axis[] {
   if (coordinate === 'cylindrical') {
     if (dimension === '1D') return ['r'];
-    if (dimension === '2D') return ['r', 'z'];
+    if (dimension === '2D') return ['r', 'phi', 'z'];
     return ['r', 'phi', 'z'];
   }
   if (coordinate === 'spherical') {
@@ -27,6 +27,8 @@ export function directionsFor(coordinate: CoordinateSystem, dimension: Dimension
 }
 
 export function defaultDirections(coordinate: CoordinateSystem, dimension: Dimension): Direction[] {
+  if (coordinate === 'cylindrical' && dimension === '2D') return ['+r', '+z'];
+  if (coordinate === 'spherical' && dimension === '2D') return ['+r', '+theta'];
   return axesFor(coordinate, dimension).map((axis) => `+${axis}` as Direction);
 }
 
@@ -52,7 +54,7 @@ export interface Integrability {
   reason: string;
 }
 
-/** Closed form is the steady constant-k solution: a 1-D integral, a Cartesian 2-D series, or a Cartesian 3-D double series. */
+/** Closed form is the steady constant-k solution: a 1-D integral, a Cartesian series, or a cylindrical or spherical series. */
 export function integrability(assumptions: Assumptions): Integrability {
   const radial = assumptions.coordinate !== 'cartesian';
   const variable = radial ? 'r' : 'x';
@@ -105,12 +107,62 @@ export function integrability(assumptions: Assumptions): Integrability {
       reason: '2-D, steady, constant k: the rectangle is solved by separation of variables, with superposition when more than one edge is nonhomogeneous.',
     };
   }
+  if (radial && assumptions.dimension !== '1D') {
+    if (!assumptions.steady) {
+      return {
+        ok: false,
+        reason: 'The temperature still depends on time. This lab solves the steady cylinder and sphere only.',
+      };
+    }
+    if (!assumptions.constantK) {
+      return {
+        ok: false,
+        reason: 'With variable conductivity the conduction terms stay in divergence form. The radial series uses constant k.',
+      };
+    }
+    if (!axes.r) {
+      return {
+        ok: false,
+        reason: 'Select +r or −r. A cylinder or sphere needs the radial conduction term before the series can be built.',
+      };
+    }
+    if (assumptions.dimension === '2D') {
+      const extra = assumptions.coordinate === 'cylindrical' ? Number(axes.phi) + Number(axes.z) : Number(axes.theta);
+      if (assumptions.coordinate === 'cylindrical' && extra !== 1) {
+        return {
+          ok: false,
+          reason: 'A 2-D cylinder keeps r and either φ or z. Turn on exactly one of those second directions.',
+        };
+      }
+      if (assumptions.coordinate === 'spherical' && !axes.theta) {
+        return {
+          ok: false,
+          reason: 'A 2-D sphere keeps r and θ. Turn on a θ direction.',
+        };
+      }
+    }
+    if (assumptions.dimension === '3D') {
+      const ready =
+        assumptions.coordinate === 'cylindrical' ? axes.phi && axes.z : axes.theta && axes.phi;
+      if (!ready) {
+        return {
+          ok: false,
+          reason: 'A 3-D cylinder needs r, φ, and z. A 3-D sphere needs r, θ, and φ.',
+        };
+      }
+    }
+    return {
+      ok: true,
+      reason:
+        assumptions.coordinate === 'cylindrical'
+          ? 'Steady cylindrical conduction with constant k. The separated solution uses Bessel functions, or powers of r when the axial direction is absent.'
+          : 'Steady spherical conduction with constant k. The separated solution uses Legendre polynomials, and spherical harmonics in 3-D.',
+    };
+  }
   if (assumptions.dimension !== '1D') {
     return {
       ok: false,
-      reason: radial
-        ? 'Closed-form integration here is the 1-D radial problem. In 2-D and 3-D the reduced equation is still drawn above; it is not integrated in closed form.'
-        : 'Closed-form integration here is for a 1-D wall, a 2-D rectangle, or a 3-D Cartesian block. Cylindrical and spherical setups beyond 1-D are not integrated in closed form.',
+      reason: 'Closed-form integration here is for a 1-D wall, a 2-D rectangle, or a 3-D Cartesian block.',
     };
   }
   if (!assumptions.steady) {
