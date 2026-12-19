@@ -1,11 +1,19 @@
 import type { Assumptions, BoundaryCondition, Problem } from '../types';
 import { integrability } from './assumptions';
 import { algebra } from './algebra';
+import { buildDerivation2D } from './derive2d';
 import { formatKatex, formatPlain, polynomialTex } from './format';
 import { domainOf, field, type Solution } from './solve';
+import { solve2D } from './sov2d';
 import { translate } from './translate';
 
 const E = '\\dot{e}_{\\text{gen}}';
+
+export interface StruckTerm {
+  tex: string;
+  joiner: '' | '+' | '-' | '=';
+  dropped: boolean;
+}
 
 export interface DerivationStep {
   id: string;
@@ -13,12 +21,14 @@ export interface DerivationStep {
   title: string;
   prose: string;
   math: string[];
+  /** Full equation with dropped terms struck through, drawn above the math lines. */
+  struck?: StruckTerm[];
 }
 
 export interface Derivation {
   available: boolean;
   reason: string;
-  variable: 'x' | 'r';
+  variable: 'x' | 'r' | 'x, y';
   steps: DerivationStep[];
 }
 
@@ -37,10 +47,24 @@ function numericProfile(problem: Problem, C1: number, C2: number): { temperature
   };
 }
 
-export function buildDerivation(assumptions: Assumptions, problem: Problem, solution: Solution, referenceC2: number): Derivation {
+export function buildDerivation(
+  assumptions: Assumptions,
+  problem: Problem,
+  solution: Solution,
+  referenceC2: number,
+  nTerms = 40,
+): Derivation {
   const gate = integrability(assumptions);
   if (!gate.ok) {
-    return { available: false, reason: gate.reason, variable: assumptions.coordinate === 'cartesian' ? 'x' : 'r', steps: [] };
+    return {
+      available: false,
+      reason: gate.reason,
+      variable: assumptions.coordinate === 'cartesian' ? (assumptions.dimension === '2D' ? 'x, y' : 'x') : 'r',
+      steps: [],
+    };
+  }
+  if (assumptions.coordinate === 'cartesian' && assumptions.dimension === '2D') {
+    return buildDerivation2D(assumptions, problem, solve2D(problem, nTerms, referenceC2), referenceC2);
   }
   if ((problem.coordinate ?? 'cartesian') !== 'cartesian') {
     return buildRadialDerivation(problem, solution, referenceC2, gate.reason);

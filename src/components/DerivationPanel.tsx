@@ -1,5 +1,28 @@
-import type { Derivation } from '../physics/derive';
-import { MathBlock, Prose } from './Tex';
+import type { Derivation, StruckTerm } from '../physics/derive';
+import { MathBlock, Prose, Tex } from './Tex';
+
+function StruckEquation({ terms }: { terms: StruckTerm[] }) {
+  return (
+    <div className="term-row struck-equation" role="img" aria-label="Full heat equation with dropped terms struck through">
+      {terms.map((term, index) => (
+        <span key={`${term.tex}-${index}`} className={term.dropped ? 'term is-dropped' : 'term'}>
+          {term.joiner && <span className="joiner">{term.joiner === '-' ? '−' : term.joiner}</span>}
+          <span className="term-math">
+            <span className={term.dropped ? 'term-tex is-faded' : 'term-tex'}>
+              <Tex math={term.tex} />
+            </span>
+            {term.dropped && (
+              <svg className="term-slash" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <line x1="6" y1="10" x2="94" y2="90" />
+              </svg>
+            )}
+          </span>
+          {term.dropped && <span className="to-zero">→ 0</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export function DerivationPanel({ derivation }: { derivation: Derivation }) {
   return (
@@ -8,7 +31,9 @@ export function DerivationPanel({ derivation }: { derivation: Derivation }) {
         <p className="kicker">Integration</p>
         <h2>Step-by-step T({derivation.variable})</h2>
         <p className="lede">
-          Five steps from the reduced ODE to the temperature and the heat flux. Signs are the same ones on the boundary cards.
+          {derivation.variable === 'x, y'
+            ? 'From the full heat equation, with dropped terms struck through, to the series for T(x, y). Each edge is written as a function of the coordinate along that edge, with the Fourier sign of that face.'
+            : 'Five steps from the reduced ODE to the temperature and the heat flux. Signs are the same ones on the boundary cards.'}
         </p>
       </header>
       {!derivation.available && <p className="banner note">{derivation.reason}</p>}
@@ -20,6 +45,7 @@ export function DerivationPanel({ derivation }: { derivation: Derivation }) {
               <div>
                 <h3>{step.title}</h3>
                 <p><Prose text={step.prose} /></p>
+                {step.struck && <StruckEquation terms={step.struck} />}
                 {step.math.map((math, index) => (
                   <MathBlock key={`${step.id}-${index}`} math={math} />
                 ))}

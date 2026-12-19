@@ -52,16 +52,41 @@ export interface Integrability {
   reason: string;
 }
 
-/** Closed form is the 1-D steady constant-k integral: T(x) on a wall, or T(r) in a cylinder or sphere. */
+/** Closed form is the steady constant-k solution: a 1-D integral, or a Cartesian 2-D separation-of-variables series. */
 export function integrability(assumptions: Assumptions): Integrability {
   const radial = assumptions.coordinate !== 'cartesian';
   const variable = radial ? 'r' : 'x';
+  const axes = activeAxes(assumptions);
+  if (!radial && assumptions.dimension === '2D') {
+    if (!assumptions.steady) {
+      return {
+        ok: false,
+        reason: 'The temperature still depends on time, so this is a PDE in x, y, and t. The lab solves the steady rectangle only.',
+      };
+    }
+    if (!assumptions.constantK) {
+      return {
+        ok: false,
+        reason: 'With variable conductivity the conduction terms stay in divergence form. The series solution uses constant k.',
+      };
+    }
+    if (!axes.x || !axes.y) {
+      return {
+        ok: false,
+        reason: 'Select a direction along x and a direction along y. A 2-D plate needs both conduction directions before the series can be built.',
+      };
+    }
+    return {
+      ok: true,
+      reason: '2-D, steady, constant k: the rectangle is solved by separation of variables, with superposition when more than one edge is nonhomogeneous.',
+    };
+  }
   if (assumptions.dimension !== '1D') {
     return {
       ok: false,
       reason: radial
         ? 'Closed-form integration here is the 1-D radial problem. In 2-D and 3-D the reduced equation is still drawn above; it is not integrated in closed form.'
-        : 'Closed-form integration here is for a 1-D wall. In 2-D and 3-D the reduced equation is still the one drawn above; it is just not integrated in closed form.',
+        : 'Closed-form integration here is for a 1-D wall. In 3-D the reduced equation is still the one drawn above; it is just not integrated in closed form.',
     };
   }
   if (!assumptions.steady) {
@@ -78,7 +103,6 @@ export function integrability(assumptions: Assumptions): Integrability {
         : 'With variable conductivity the conduction term stays in divergence form, ∂/∂x (k ∂T/∂x). The closed-form integral uses d²T/dx² = −ė_gen/k.',
     };
   }
-  const axes = activeAxes(assumptions);
   if (!radial && !axes.x) {
     return {
       ok: false,

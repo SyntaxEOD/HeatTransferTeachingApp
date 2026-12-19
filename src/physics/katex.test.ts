@@ -10,6 +10,8 @@ import {
   reducedTex,
 } from './equation';
 import { buildDerivation } from './derive';
+import { derivation2DForAudit } from './derive2d';
+import { rectangleProblem } from './sov2d';
 import { PRESETS, stateFromPreset } from './presets';
 import { energyBalance, solve } from './solve';
 import { translate } from './translate';
@@ -218,6 +220,24 @@ describe('KaTeX audit', () => {
     for (const preset of PRESETS) {
       const state = stateFromPreset(preset);
       collectSolved(toProblem(state), math);
+    }
+
+    const plate = derivation2DForAudit(
+      rectangleProblem({
+        L: 0.2,
+        H: 0.12,
+        k: 4,
+        eGen: 5000,
+        left: { type: 'temperature', T: 80 },
+        right: { type: 'convection', h: 20, Tinf: 20 },
+        bottom: { type: 'insulated' },
+        top: { type: 'temperature', T: 40 },
+      }),
+    );
+    for (const step of plate.steps) {
+      addProse(step.prose, math);
+      for (const tex of step.math) addTex(tex, math);
+      for (const term of step.struck ?? []) addTex(term.tex, math);
     }
 
     for (const coordinate of coordinates) {

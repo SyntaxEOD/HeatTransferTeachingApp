@@ -397,6 +397,9 @@ p { margin: 0; }
   align-items: center;
 }
 
+.struck-equation { margin: 10px 0 12px; }
+.balance-note { margin-top: 6px; }
+
 .term {
   display: inline-flex;
   align-items: center;
@@ -587,6 +590,41 @@ p { margin: 0; }
   font-size: 0.86rem;
 }
 .reference input { grid-column: 1 / -1; accent-color: var(--copper); }
+
+.contour-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 54px;
+  gap: 8px;
+  align-items: stretch;
+}
+.contour-wrap svg { width: 100%; height: auto; display: block; border-radius: 12px; }
+.contour-scale {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.contour-scale i {
+  flex: 1;
+  width: 14px;
+  margin: 6px 0;
+  border-radius: 99px;
+  background: linear-gradient(#c44512, #e8c470, #2e8c84, #244e7a);
+}
+.slice-plot { margin-top: 8px; }
+.slice-plot svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #fffaf3;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.field-controls { display: grid; gap: 4px; margin-top: 8px; }
+.swatch.contour { background: #1d1915; height: 2px; }
 
 .banner {
   border-radius: 12px;
