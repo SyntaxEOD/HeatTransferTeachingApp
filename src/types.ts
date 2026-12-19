@@ -2,6 +2,8 @@ export type Dimension = '1D' | '2D' | '3D';
 export type EquationMode = 'differential' | 'control-volume';
 export type CoordinateSystem = 'cartesian' | 'cylindrical' | 'spherical';
 export type Geometry = 'plane' | 'hollow' | 'solid';
+/** Which two coordinates a radial 2-D setup keeps. */
+export type RadialPlane = 'rz' | 'rphi';
 export type Axis = 'x' | 'y' | 'z' | 'r' | 'phi' | 'theta';
 export type Direction =
   | '+x'
@@ -28,10 +30,19 @@ export type BoundaryCondition =
 
 export interface Problem {
   L: number;
-  /** Height along y. Used by 2-D and 3-D Cartesian setups. */
+  /** Height along y on a plate or block. Cylinder length along z on a finite cylinder. */
   H?: number;
   /** Depth along z. Used by 3-D Cartesian setups. */
   W?: number;
+  /** Sector angle φ, in radians. 2π is a full cylinder or a full sphere. */
+  phiMax?: number;
+  /** Polar angle θ from the +z axis, in radians. π is a full sphere. */
+  thetaMax?: number;
+  radialPlane?: RadialPlane;
+  /** Added to the outer sphere temperature as polarAmp · cos θ. Zero keeps the surface uniform. */
+  polarAmp?: number;
+  /** Added to the outer sphere temperature as azimuthAmp · sin θ cos φ. */
+  azimuthAmp?: number;
   k: number;
   /** Uniform volumetric generation. Zero when the generation assumption is off. */
   eGen: number;
@@ -59,10 +70,15 @@ export interface AppState {
   generation: boolean;
   directions: Direction[];
   L: number;
-  /** y extent of a 2-D plate or 3-D block. */
+  /** y extent of a 2-D plate or 3-D block, or the length of a finite cylinder. */
   H: number;
   /** z extent of a 3-D block. */
   W: number;
+  phiMax: number;
+  thetaMax: number;
+  radialPlane: RadialPlane;
+  polarAmp: number;
+  azimuthAmp: number;
   r1: number;
   r2: number;
   k: number;
@@ -122,6 +138,11 @@ export function toProblem(state: AppState): Problem {
     L: state.L,
     H: state.H,
     W: state.W,
+    phiMax: state.phiMax,
+    thetaMax: state.thetaMax,
+    radialPlane: state.radialPlane,
+    polarAmp: state.polarAmp,
+    azimuthAmp: state.azimuthAmp,
     r1: solid ? 0 : state.r1,
     r2: radial ? state.r2 : state.L,
     k: state.k,

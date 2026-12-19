@@ -1,4 +1,5 @@
 import type { BoundaryCondition, CoordinateSystem, Dimension, Direction, FaceId } from '../types';
+import { faceStation, faceSummary } from '../physics/faces';
 import { formatPlain } from '../physics/format';
 
 interface RadialDiagramProps {
@@ -13,10 +14,75 @@ interface RadialDiagramProps {
   r2: number;
   left: BoundaryCondition;
   right: BoundaryCondition;
+  bottom?: BoundaryCondition;
+  top?: BoundaryCondition;
+  back?: BoundaryCondition;
+  front?: BoundaryCondition;
+  faces?: FaceId[];
   selectedFace: FaceId;
   temperatures: { t0: number; tL: number } | null;
   fluxSense: 'positive' | 'negative' | 'zero' | null;
   onSelectFace: (face: FaceId) => void;
+}
+
+function CylinderSketch({
+  solid,
+  inner,
+  outer,
+  innerColor,
+  outerColor,
+  onSelectFace,
+}: {
+  solid: boolean;
+  inner: number;
+  outer: number;
+  innerColor: string;
+  outerColor: string;
+  onSelectFace: (face: FaceId) => void;
+}) {
+  const left = 190;
+  const right = 545;
+  const mid = 255;
+  const rx = 38;
+  const ry = 108;
+  const innerRy = solid ? 0 : Math.max(28, 108 * (inner / Math.max(outer, 1)));
+  return (
+    <g>
+      <path
+        d={`M ${left} ${mid - ry} L ${right} ${mid - ry} A ${rx} ${ry} 0 0 1 ${right} ${mid + ry} L ${left} ${mid + ry} A ${rx} ${ry} 0 0 1 ${left} ${mid - ry}`}
+        fill={outerColor}
+        stroke="#2a241f"
+        strokeWidth="3"
+      />
+      <ellipse cx={right} cy={mid} rx={rx} ry={ry} fill={outerColor} stroke="#2a241f" strokeWidth="3" />
+      <ellipse cx={left} cy={mid} rx={rx} ry={ry} fill={innerColor} stroke="#2a241f" strokeWidth="3" className="hit" onClick={() => onSelectFace('bottom')} />
+      <ellipse cx={right} cy={mid} rx={rx} ry={ry} fill="transparent" className="hit" onClick={() => onSelectFace('top')} />
+      {!solid && (
+        <>
+          <ellipse cx={left} cy={mid} rx={rx * 0.62} ry={innerRy} fill="#fffdf8" stroke="#2a241f" strokeWidth="2" />
+          <ellipse cx={right} cy={mid} rx={rx * 0.62} ry={innerRy} fill="#fffdf8" stroke="#2a241f" strokeWidth="2" />
+        </>
+      )}
+      <line x1={left - 18} y1={mid} x2={right + 28} y2={mid} stroke="#1d1915" strokeWidth="2" strokeDasharray="7 6" />
+      <text x={(left + right) / 2} y={mid - ry - 28} textAnchor="middle" fill="#1d1915" fontSize="18">
+        outer surface
+      </text>
+      <text x={(left + right) / 2} y={mid + 28} textAnchor="middle" fill="#1d1915" fontSize="18">
+        axis, r = 0
+      </text>
+      <text x={left} y={mid + ry + 32} textAnchor="middle" fill="#1d1915" fontSize="18">
+        end face, z = 0
+      </text>
+      <text x={right} y={mid + ry + 32} textAnchor="middle" fill="#1d1915" fontSize="18">
+        end face, z = H
+      </text>
+      <rect x={left} y={mid - ry} width={right - left} height={18} fill="transparent" className="hit" onClick={() => onSelectFace('right')} />
+      {!solid && (
+        <ellipse cx={left} cy={mid} rx={rx * 0.62} ry={Math.max(innerRy, 16)} fill="transparent" className="hit" onClick={() => onSelectFace('left')} />
+      )}
+      {solid && <circle cx={(left + right) / 2} cy={mid} r="16" fill="transparent" className="hit" onClick={() => onSelectFace('left')} />}
+    </g>
+  );
 }
 
 function mix(a: number[], b: number[], t: number): number[] {
@@ -27,21 +93,6 @@ function heatColor(t: number, lo: number, hi: number): string {
   const u = hi <= lo ? 0.55 : Math.min(1, Math.max(0, (t - lo) / (hi - lo)));
   const rgb = mix([243, 196, 122], [184, 58, 16], 0.25 + 0.75 * u);
   return `rgb(${rgb.join(',')})`;
-}
-
-function faceTitle(bc: BoundaryCondition): string {
-  switch (bc.type) {
-    case 'temperature':
-      return `${formatPlain(bc.T, 0)} °C`;
-    case 'flux':
-      return bc.direction === 'into' ? 'Flux in' : 'Flux out';
-    case 'insulated':
-      return 'Adiabatic';
-    case 'symmetry':
-      return 'Symmetry';
-    case 'convection':
-      return `h = ${formatPlain(bc.h, 0)}`;
-  }
 }
 
 export function RadialDiagram({
@@ -56,6 +107,11 @@ export function RadialDiagram({
   r2,
   left,
   right,
+  bottom,
+  top,
+  back,
+  front,
+  faces = ['left', 'right'],
   selectedFace,
   temperatures,
   fluxSense,
@@ -95,18 +151,24 @@ export function RadialDiagram({
               <path d="M0 0 L10 5 L0 10 Z" fill="#1d1915" />
             </marker>
           </defs>
-          {!sphere && (
-            <g opacity="0.35">
-              <path d={`M ${cx} ${cy - outer} h 150 a ${outer} ${outer} 0 0 1 0 ${outer * 2} h -150`} fill="none" stroke="#5c5148" strokeWidth="3" />
-              {!solid && (
-                <path d={`M ${cx} ${cy - inner} h 150 a ${inner} ${inner} 0 0 1 0 ${inner * 2} h -150`} fill="none" stroke="#5c5148" strokeWidth="2" />
-              )}
-            </g>
-          )}
           {sphere && <ellipse cx={cx} cy={cy} rx={outer * 0.42} ry={outer} fill="none" stroke="#c44512" strokeOpacity="0.35" strokeDasharray="6 6" />}
-          <circle cx={cx} cy={cy} r={outer} fill="url(#radial-fill)" stroke="#2a241f" strokeWidth="3" />
-          {!solid && <circle cx={cx} cy={cy} r={inner} fill="#fffdf8" stroke="#2a241f" strokeWidth="3" />}
+          {sphere ? (
+            <>
+              <circle cx={cx} cy={cy} r={outer} fill="url(#radial-fill)" stroke="#2a241f" strokeWidth="3" />
+              {!solid && <circle cx={cx} cy={cy} r={inner} fill="#fffdf8" stroke="#2a241f" strokeWidth="3" />}
+            </>
+          ) : (
+            <CylinderSketch
+              solid={solid}
+              inner={inner}
+              outer={outer}
+              innerColor={innerColor}
+              outerColor={outerColor}
+              onSelectFace={onSelectFace}
+            />
+          )}
           {generation &&
+            sphere &&
             [0, 60, 120, 180, 240, 300].map((angle) => {
               const radius = solid ? outer * 0.45 : (inner + outer) / 2;
               const x = cx + radius * Math.cos((angle * Math.PI) / 180);
@@ -118,7 +180,7 @@ export function RadialDiagram({
                 </g>
               );
             })}
-          {radialOn &&
+          {sphere && radialOn &&
             [20, 160, 250].map((angle) => {
               const start = solid ? 36 : inner + 16;
               const end = outer - 22;
@@ -140,10 +202,10 @@ export function RadialDiagram({
                 />
               );
             })}
-          {directions.includes('+phi') || directions.includes('-phi') ? (
+          {sphere && (directions.includes('+phi') || directions.includes('-phi')) ? (
             <path d={`M ${cx + outer * 0.55} ${cy} A ${outer * 0.55} ${outer * 0.55} 0 0 ${directions.includes('-phi') ? 0 : 1} ${cx} ${cy - outer * 0.55}`} fill="none" stroke="#0e6b66" strokeWidth="3" markerEnd="url(#radial-arrow)" />
           ) : null}
-          {solid ? (
+          {sphere && (solid ? (
             <circle cx={cx} cy={cy} r={outer} fill="transparent" className="hit" onClick={() => onSelectFace('right')} />
           ) : (
             <path
@@ -153,28 +215,28 @@ export function RadialDiagram({
               className="hit"
               onClick={() => onSelectFace('right')}
             />
-          )}
-          <circle cx={cx} cy={cy} r={solid ? 28 : Math.max(inner, 18)} fill="transparent" className="hit" onClick={() => onSelectFace('left')} />
+          ))}
+          {sphere && <circle cx={cx} cy={cy} r={solid ? 28 : Math.max(inner, 18)} fill="transparent" className="hit" onClick={() => onSelectFace('left')} />}
         </svg>
         <div className="face-row">
-          <button
-            type="button"
-            className={selectedFace === 'left' ? 'face-chip is-selected' : 'face-chip'}
-            style={{ left: '2%', top: '12%' }}
-            onClick={() => onSelectFace('left')}
-          >
-            <span>{solid ? 'r = 0' : 'r = r₁'}</span>
-            <strong>{solid ? 'Symmetry' : faceTitle(left)}</strong>
-          </button>
-          <button
-            type="button"
-            className={selectedFace === 'right' ? 'face-chip is-selected right' : 'face-chip right'}
-            style={{ right: '2%', top: '12%' }}
-            onClick={() => onSelectFace('right')}
-          >
-            <span>{solid ? 'r = r₀' : 'r = r₂'}</span>
-            <strong>{faceTitle(right)}</strong>
-          </button>
+          {faces.map((face, index) => {
+            const bc =
+              face === 'left' ? left : face === 'right' ? right : face === 'bottom' ? bottom : face === 'top' ? top : face === 'back' ? back : front;
+            const summary = face === 'left' && solid ? { title: 'Symmetry', lines: [] as string[] } : faceSummary(bc ?? { type: 'insulated' }, face);
+            const station = faceStation(face, coordinate, { geometry: solid ? 'solid' : 'hollow' });
+            return (
+              <button
+                key={face}
+                type="button"
+                className={selectedFace === face ? 'face-chip is-selected' : 'face-chip'}
+                style={{ left: `${4 + (index % 3) * 32}%`, top: index < 3 ? '8%' : '78%' }}
+                onClick={() => onSelectFace(face)}
+              >
+                <span>{station}</span>
+                <strong>{summary.title}</strong>
+              </button>
+            );
+          })}
         </div>
       </div>
       <div className="wall-meta">
@@ -184,7 +246,7 @@ export function RadialDiagram({
         {!solid && <span>r₂ = {formatPlain(r2, 3)} m</span>}
       </div>
       <p className="caption">
-        {sphere ? 'Diametral cross-section.' : 'Cross-section of the cylinder, with a short length sketched behind it.'}{' '}
+        {sphere ? 'Diametral cross-section.' : 'Cylinder with the axis and the end faces labeled.'}{' '}
         {fluxSense === 'positive' && 'Solved q̇_r points outward, in the +r direction.'}
         {fluxSense === 'negative' && 'Solved q̇_r points inward, in the −r direction.'}
         {fluxSense === 'zero' && 'Solved q̇_r is zero.'}

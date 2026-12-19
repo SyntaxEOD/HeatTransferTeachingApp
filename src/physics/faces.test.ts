@@ -20,9 +20,12 @@ describe('faces for each setup', () => {
     expect(facesFor('cartesian', '3D')).toEqual(['left', 'right', 'bottom', 'top', 'back', 'front']);
   });
 
-  it('keeps radial bodies on the inner and outer surfaces', () => {
-    expect(facesFor('cylindrical', '2D')).toEqual(['left', 'right']);
-    expect(facesFor('spherical', '3D')).toEqual(['left', 'right']);
+  it('adds the extra cylindrical and spherical surfaces in 2-D and 3-D', () => {
+    expect(facesFor('cylindrical', '1D')).toEqual(['left', 'right']);
+    expect(facesFor('cylindrical', '2D', { radialPlane: 'rz' })).toEqual(['left', 'right', 'bottom', 'top']);
+    expect(facesFor('cylindrical', '2D', { radialPlane: 'rphi', phiMax: Math.PI / 2 })).toEqual(['left', 'right', 'back', 'front']);
+    expect(facesFor('spherical', '2D', { thetaMax: Math.PI / 2 })).toEqual(['left', 'right', 'top']);
+    expect(facesFor('spherical', '3D', { thetaMax: Math.PI, phiMax: Math.PI * 2 })).toEqual(['left', 'right']);
   });
 
   it('treats left, bottom, and back as the low-coordinate faces', () => {

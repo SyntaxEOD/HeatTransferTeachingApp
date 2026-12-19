@@ -5,6 +5,7 @@ import { DerivationPanel } from './components/DerivationPanel';
 import { EquationCard } from './components/EquationCard';
 import { FieldPlot } from './components/FieldPlot';
 import { FieldPlot3D, type SlicePlane } from './components/FieldPlot3D';
+import { RadialFieldPlot } from './components/RadialFieldPlot';
 import { NumberField } from './components/Fields';
 import { RadialDiagram } from './components/RadialDiagram';
 import { TemperaturePlot } from './components/TemperaturePlot';
@@ -16,6 +17,7 @@ import { PRESETS, stateFromPreset } from './physics/presets';
 import { domainOf, field, solve } from './physics/solve';
 import { solve2D } from './physics/sov2d';
 import { DEFAULT_MODES_3D, solve3D } from './physics/sov3d';
+import { radialSolutionFor } from './physics/deriveRadial';
 import {
   assumptionsOf,
   toProblem,
@@ -50,6 +52,7 @@ export function App() {
   const solution = useMemo(() => solve(problem), [problem]);
   const plate = state.coordinate === 'cartesian' && state.dimension === '2D';
   const block = state.coordinate === 'cartesian' && state.dimension === '3D';
+  const radialMulti = state.coordinate !== 'cartesian' && state.dimension !== '1D';
   const solution2D = useMemo(
     () => (plate ? solve2D(problem, nTerms, state.referenceC2) : null),
     [plate, problem, nTerms, state.referenceC2],
@@ -57,6 +60,10 @@ export function App() {
   const solution3D = useMemo(
     () => (block ? solve3D(problem, nTerms3, state.referenceC2) : null),
     [block, problem, nTerms3, state.referenceC2],
+  );
+  const radialSolution = useMemo(
+    () => (radialMulti ? radialSolutionFor(assumptions, problem, nTerms, state.referenceC2) : null),
+    [radialMulti, assumptions, problem, nTerms, state.referenceC2],
   );
   const derivation = useMemo(
     () => buildDerivation(assumptions, problem, solution, state.referenceC2, block ? nTerms3 : nTerms),
@@ -88,13 +95,20 @@ export function App() {
   }
 
   function setDimension(dimension: Dimension) {
-    const visible = facesFor(state.coordinate, dimension);
+    const radialPlane = state.coordinate === 'cylindrical' && dimension === '2D' ? 'rz' : state.radialPlane;
+    const visible = facesFor(state.coordinate, dimension, {
+      geometry: state.geometry,
+      radialPlane,
+      phiMax: state.phiMax,
+      thetaMax: state.thetaMax,
+    });
     edit({
       dimension,
+      radialPlane,
       directions: defaultDirections(state.coordinate, dimension),
       selectedFace: visible.includes(state.selectedFace) ? state.selectedFace : 'left',
     });
-    if (dimension === '2D') setSliceY(state.H / 2);
+    if (dimension === '2D') setSliceY(state.coordinate === 'cartesian' ? state.H / 2 : state.r2 / 2);
     if (dimension === '3D') {
       setSlicePlane('xy');
       setSliceStation(state.W / 2);
@@ -133,7 +147,13 @@ export function App() {
           tL: field(problem, solution.C1, solution.C2 ?? state.referenceC2).T(domain.s1),
         }
       : null;
-  const visibleFaces = facesFor(state.coordinate, state.dimension);
+  const faceQuery = {
+    geometry: state.geometry,
+    radialPlane: state.radialPlane,
+    phiMax: state.phiMax,
+    thetaMax: state.thetaMax,
+  };
+  const visibleFaces = facesFor(state.coordinate, state.dimension, faceQuery);
 
   return (
     <div className="app">
@@ -154,7 +174,7 @@ export function App() {
           <div>
             <p className="kicker">Heat &amp; mass transfer · Çengel notation</p>
             <h1>Conduction Workbench</h1>
-            <p className="tagline">See the heat equation drop terms, watch boundary signs, and read T(x), T(r), T(x, y), or T(x, y, z).</p>
+            <p className="tagline">See the heat equation drop terms, watch boundary signs, and read T(x), T(r), T(x, y), T(r, z), or T(r, θ).</p>
           </div>
         </div>
         <div className="seg dim-toggle" role="group" aria-label="Dimension">
@@ -214,6 +234,24 @@ export function App() {
               </button>
             ))}
           </div>
+          {state.coordinate === 'cylindrical' && state.dimension === '2D' && (
+            <div className="seg" role="group" aria-label="Cylindrical section">
+              <button
+                type="button"
+                aria-pressed={state.radialPlane === 'rz'}
+                onClick={() => edit({ radialPlane: 'rz', directions: ['+r', '+z'], selectedFace: 'right' })}
+              >
+                T(r, z)
+              </button>
+              <button
+                type="button"
+                aria-pressed={state.radialPlane === 'rphi'}
+                onClick={() => edit({ radialPlane: 'rphi', directions: ['+r', '+phi'], phiMax: state.phiMax < Math.PI * 2 - 1e-6 ? state.phiMax : Math.PI / 2, selectedFace: 'right' })}
+              >
+                T(r, φ)
+              </button>
+            </div>
+          )}
           {state.coordinate !== 'cartesian' && (
             <div className="seg" role="group" aria-label="Radial geometry">
               <button type="button" aria-pressed={state.geometry === 'hollow'} onClick={() => edit({ geometry: 'hollow', selectedFace: 'left' })}>
@@ -315,6 +353,11 @@ export function App() {
             r2={state.r2}
             left={state.left}
             right={state.right}
+            bottom={state.bottom}
+            top={state.top}
+            back={state.back}
+            front={state.front}
+            faces={visibleFaces}
             selectedFace={state.selectedFace}
             temperatures={temperatures}
             fluxSense={fluxSense}
@@ -352,6 +395,19 @@ export function App() {
               else setSliceStation(state.L / 2);
             }}
             onStation={setSliceStation}
+            onReferenceC2={(referenceC2) => setState((current) => ({ ...current, referenceC2 }))}
+          />
+        ) : radialMulti && radialSolution ? (
+          <RadialFieldPlot
+            problem={problem}
+            solution={radialSolution}
+            integrable={gate.ok}
+            reason={gate.reason}
+            nTerms={nTerms}
+            slice={sliceY}
+            referenceC2={state.referenceC2}
+            onTerms={setNTerms}
+            onSlice={setSliceY}
             onReferenceC2={(referenceC2) => setState((current) => ({ ...current, referenceC2 }))}
           />
         ) : (
@@ -445,6 +501,84 @@ export function App() {
             />
           </>
         )}
+        {state.coordinate === 'cylindrical' && state.dimension !== '1D' && state.radialPlane === 'rz' && (
+          <NumberField
+            label="cylinder length"
+            symbol="H"
+            value={state.H}
+            unit="m"
+            min={0.02}
+            max={0.4}
+            step={0.005}
+            decimals={3}
+            onChange={(H) => edit({ H })}
+          />
+        )}
+        {state.coordinate === 'cylindrical' && state.dimension === '3D' && (
+          <NumberField
+            label="cylinder length"
+            symbol="H"
+            value={state.H}
+            unit="m"
+            min={0.02}
+            max={0.4}
+            step={0.005}
+            decimals={3}
+            onChange={(H) => edit({ H })}
+          />
+        )}
+        {state.coordinate !== 'cartesian' && state.dimension !== '1D' && (
+          <NumberField
+            label="sector angle"
+            symbol={'\\Phi'}
+            value={(state.phiMax * 180) / Math.PI}
+            unit="deg"
+            min={30}
+            max={360}
+            step={5}
+            decimals={0}
+            onChange={(degrees) => edit({ phiMax: (degrees * Math.PI) / 180 })}
+          />
+        )}
+        {state.coordinate === 'spherical' && state.dimension !== '1D' && (
+          <NumberField
+            label="polar angle"
+            symbol={'\\Theta'}
+            value={(state.thetaMax * 180) / Math.PI}
+            unit="deg"
+            min={30}
+            max={180}
+            step={5}
+            decimals={0}
+            onChange={(degrees) => edit({ thetaMax: (degrees * Math.PI) / 180 })}
+          />
+        )}
+        {state.coordinate === 'spherical' && state.dimension !== '1D' && state.right.type === 'temperature' && state.thetaMax > Math.PI - 1e-6 && (
+          <NumberField
+            label="polar variation"
+            symbol={'\\Delta T_\\theta'}
+            value={state.polarAmp}
+            unit="°C"
+            min={-80}
+            max={80}
+            step={1}
+            decimals={0}
+            onChange={(polarAmp) => edit({ polarAmp })}
+          />
+        )}
+        {state.coordinate === 'spherical' && state.dimension === '3D' && state.right.type === 'temperature' && state.thetaMax > Math.PI - 1e-6 && (
+          <NumberField
+            label="azimuth variation"
+            symbol={'\\Delta T_\\phi'}
+            value={state.azimuthAmp}
+            unit="°C"
+            min={-80}
+            max={80}
+            step={1}
+            decimals={0}
+            onChange={(azimuthAmp) => edit({ azimuthAmp })}
+          />
+        )}
         <NumberField
           label="conductivity"
           symbol="k"
@@ -484,6 +618,8 @@ export function App() {
             face={face}
             coordinate={state.coordinate}
             geometry={state.geometry}
+            dimension={state.dimension}
+            query={faceQuery}
             bc={state[face]}
             selected={state.selectedFace === face}
             onChange={(bc) => edit({ [face]: bc, selectedFace: face })}
@@ -494,7 +630,7 @@ export function App() {
       <DerivationPanel derivation={derivation} />
 
       <footer className="colophon">
-        Notation follows Yunus A. Çengel, <em>Heat and Mass Transfer</em>. Closed form covers the steady constant-k plane wall, the steady constant-k cylinder and sphere, the steady constant-k Cartesian rectangle, and the steady constant-k Cartesian block. Q̇ is in watts, q̇ in W/m², ė_gen in W/m³.
+        Notation follows Yunus A. Çengel, <em>Heat and Mass Transfer</em>. Closed form covers the steady constant-k plane wall, cylinder, and sphere, the Cartesian rectangle and block, and the steady cylindrical and spherical series where those eigenfunctions apply. Q̇ is in watts, q̇ in W/m², ė_gen in W/m³.
       </footer>
     </div>
   );
