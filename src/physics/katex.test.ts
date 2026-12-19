@@ -19,6 +19,7 @@ import {
   type BoundaryCondition,
   type CoordinateSystem,
   type Dimension,
+  type FaceId,
   type Geometry,
   type Problem,
 } from '../types';
@@ -28,31 +29,50 @@ const BARE_COMMAND = /(?<!\\)(?:infty|partial|theta|phi|alpha|Delta|dfrac|nabla|
 
 const UI_SYMBOLS = [
   'L',
+  'H',
+  'W',
   'k',
   'r_0',
   'r_1',
   'r_2',
   'T_1',
   'T_2',
+  'T_3',
+  'T_4',
+  'T_5',
+  'T_6',
   'h_1',
   'h_2',
+  'h_3',
+  'h_4',
+  'h_5',
+  'h_6',
   'T_{\\infty 1}',
   'T_{\\infty 2}',
+  'T_{\\infty 3}',
+  'T_{\\infty 4}',
+  'T_{\\infty 5}',
+  'T_{\\infty 6}',
   '\\dot{e}_{\\text{gen}}',
   '\\dot{q}_{0}',
   '\\dot{q}_{L}',
+  '\\dot{q}_{y,0}',
+  '\\dot{q}_{H}',
+  '\\dot{q}_{z,0}',
+  '\\dot{q}_{W}',
   '\\dot{q}_{1}',
   '\\dot{q}_{2}',
 ];
 
-function boundaryCases(face: 'left' | 'right'): BoundaryCondition[] {
+function boundaryCases(face: FaceId): BoundaryCondition[] {
+  const low = face === 'left' || face === 'bottom' || face === 'back';
   return [
-    { type: 'temperature', T: face === 'left' ? 120 : 40 },
+    { type: 'temperature', T: low ? 120 : 40 },
     { type: 'flux', q: 800, direction: 'into' },
     { type: 'flux', q: 800, direction: 'out' },
     { type: 'insulated' },
     { type: 'symmetry' },
-    { type: 'convection', h: face === 'left' ? 30 : 20, Tinf: face === 'left' ? 90 : 15 },
+    { type: 'convection', h: low ? 30 : 20, Tinf: low ? 90 : 15 },
   ];
 }
 
@@ -101,7 +121,8 @@ function addTex(text: string, math: Set<string>) {
 }
 
 function collectTranslation(coordinate: CoordinateSystem, geometry: Geometry, math: Set<string>) {
-  for (const face of ['left', 'right'] as const) {
+  const faces: FaceId[] = coordinate === 'cartesian' ? ['left', 'right', 'bottom', 'top', 'back', 'front'] : ['left', 'right'];
+  for (const face of faces) {
     for (const bc of boundaryCases(face)) {
       const translation = translate(face, bc, { coordinate, geometry });
       addProse(translation.physical, math);

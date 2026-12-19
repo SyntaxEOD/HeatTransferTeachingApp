@@ -28,11 +28,19 @@ export type BoundaryCondition =
 
 export interface Problem {
   L: number;
+  /** Height along y. Used by 2-D and 3-D Cartesian setups. */
+  H?: number;
+  /** Depth along z. Used by 3-D Cartesian setups. */
+  W?: number;
   k: number;
   /** Uniform volumetric generation. Zero when the generation assumption is off. */
   eGen: number;
   left: BoundaryCondition;
   right: BoundaryCondition;
+  bottom?: BoundaryCondition;
+  top?: BoundaryCondition;
+  back?: BoundaryCondition;
+  front?: BoundaryCondition;
   /** Omitted problems are the original Cartesian plane wall. */
   coordinate?: CoordinateSystem;
   geometry?: Geometry;
@@ -51,6 +59,10 @@ export interface AppState {
   generation: boolean;
   directions: Direction[];
   L: number;
+  /** y extent of a 2-D plate or 3-D block. */
+  H: number;
+  /** z extent of a 3-D block. */
+  W: number;
   r1: number;
   r2: number;
   k: number;
@@ -58,6 +70,10 @@ export interface AppState {
   eGen: number;
   left: BoundaryCondition;
   right: BoundaryCondition;
+  bottom: BoundaryCondition;
+  top: BoundaryCondition;
+  back: BoundaryCondition;
+  front: BoundaryCondition;
   selectedFace: FaceId;
   selectedTerm: string | null;
   /** Additive constant used only when the Neumann problem is non-unique. */
@@ -82,18 +98,18 @@ export const BC_LABEL: Record<BoundaryCondition['type'], string> = {
 };
 
 export function defaultBoundary(type: BoundaryCondition['type'], face: FaceId): BoundaryCondition {
-  const inner = face === 'left' || face === 'bottom' || face === 'front';
+  const low = face === 'left' || face === 'bottom' || face === 'back';
   switch (type) {
     case 'temperature':
-      return { type, T: inner ? 180 : 40 };
+      return { type, T: low ? 180 : 40 };
     case 'flux':
-      return { type, q: 1000, direction: inner ? 'into' : 'out' };
+      return { type, q: 1000, direction: low ? 'into' : 'out' };
     case 'insulated':
       return { type: 'insulated' };
     case 'symmetry':
       return { type: 'symmetry' };
     case 'convection':
-      return { type, h: inner ? 40 : 25, Tinf: inner ? 90 : 20 };
+      return { type, h: low ? 40 : 25, Tinf: low ? 90 : 20 };
   }
 }
 
@@ -104,12 +120,18 @@ export function toProblem(state: AppState): Problem {
     coordinate: state.coordinate,
     geometry: radial ? (solid ? 'solid' : 'hollow') : 'plane',
     L: state.L,
+    H: state.H,
+    W: state.W,
     r1: solid ? 0 : state.r1,
     r2: radial ? state.r2 : state.L,
     k: state.k,
     eGen: state.generation ? state.eGen : 0,
     left: solid ? { type: 'symmetry' } : state.left,
     right: state.right,
+    bottom: state.bottom,
+    top: state.top,
+    back: state.back,
+    front: state.front,
   };
 }
 

@@ -17,8 +17,14 @@ const shared = {
   constantK: true,
   directions: ['+x'] as const,
   L: 0.1,
+  H: 0.2,
+  W: 0.12,
   r1: 0.03,
   r2: 0.06,
+  top: { type: 'insulated' as const },
+  bottom: { type: 'insulated' as const },
+  front: { type: 'insulated' as const },
+  back: { type: 'insulated' as const },
 };
 
 export const PRESETS: Preset[] = [

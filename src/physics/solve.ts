@@ -38,7 +38,8 @@ export function isNeumann(bc: BoundaryCondition): boolean {
 export function specifiedQx(face: FaceId, bc: BoundaryCondition): number | null {
   if (bc.type === 'insulated' || bc.type === 'symmetry') return 0;
   if (bc.type === 'flux') {
-    if (face === 'left') return bc.direction === 'into' ? bc.q : -bc.q;
+    const low = face === 'left' || face === 'bottom' || face === 'back';
+    if (low) return bc.direction === 'into' ? bc.q : -bc.q;
     return bc.direction === 'into' ? -bc.q : bc.q;
   }
   return null;
