@@ -4,6 +4,7 @@ import { BlockScene } from './components/BlockScene';
 import { DerivationPanel } from './components/DerivationPanel';
 import { EquationCard } from './components/EquationCard';
 import { FieldPlot } from './components/FieldPlot';
+import { FieldPlot3D, type SlicePlane } from './components/FieldPlot3D';
 import { NumberField } from './components/Fields';
 import { RadialDiagram } from './components/RadialDiagram';
 import { TemperaturePlot } from './components/TemperaturePlot';
@@ -14,6 +15,7 @@ import { facesFor } from './physics/faces';
 import { PRESETS, stateFromPreset } from './physics/presets';
 import { domainOf, field, solve } from './physics/solve';
 import { solve2D } from './physics/sov2d';
+import { DEFAULT_MODES_3D, solve3D } from './physics/sov3d';
 import {
   assumptionsOf,
   toProblem,
@@ -39,18 +41,26 @@ function directionLabel(direction: Direction): string {
 export function App() {
   const [state, setState] = useState<AppState>(stateFromPreset(PRESETS[0]));
   const [nTerms, setNTerms] = useState(40);
+  const [nTerms3, setNTerms3] = useState(DEFAULT_MODES_3D);
   const [sliceY, setSliceY] = useState(0.1);
+  const [slicePlane, setSlicePlane] = useState<SlicePlane>('xy');
+  const [sliceStation, setSliceStation] = useState(0.06);
   const problem = useMemo(() => toProblem(state), [state]);
   const assumptions = useMemo(() => assumptionsOf(state), [state]);
   const solution = useMemo(() => solve(problem), [problem]);
   const plate = state.coordinate === 'cartesian' && state.dimension === '2D';
+  const block = state.coordinate === 'cartesian' && state.dimension === '3D';
   const solution2D = useMemo(
     () => (plate ? solve2D(problem, nTerms, state.referenceC2) : null),
     [plate, problem, nTerms, state.referenceC2],
   );
+  const solution3D = useMemo(
+    () => (block ? solve3D(problem, nTerms3, state.referenceC2) : null),
+    [block, problem, nTerms3, state.referenceC2],
+  );
   const derivation = useMemo(
-    () => buildDerivation(assumptions, problem, solution, state.referenceC2, nTerms),
-    [assumptions, problem, solution, state.referenceC2, nTerms],
+    () => buildDerivation(assumptions, problem, solution, state.referenceC2, block ? nTerms3 : nTerms),
+    [assumptions, problem, solution, state.referenceC2, nTerms, nTerms3, block],
   );
   const gate = integrability(assumptions);
 
@@ -85,6 +95,11 @@ export function App() {
       selectedFace: visible.includes(state.selectedFace) ? state.selectedFace : 'left',
     });
     if (dimension === '2D') setSliceY(state.H / 2);
+    if (dimension === '3D') {
+      setSlicePlane('xy');
+      setSliceStation(state.W / 2);
+      setNTerms3(DEFAULT_MODES_3D);
+    }
   }
 
   function setCoordinate(coordinate: CoordinateSystem) {
@@ -139,7 +154,7 @@ export function App() {
           <div>
             <p className="kicker">Heat &amp; mass transfer · Çengel notation</p>
             <h1>Conduction Workbench</h1>
-            <p className="tagline">See the heat equation drop terms, watch boundary signs, and read T(x), T(r), or T(x, y).</p>
+            <p className="tagline">See the heat equation drop terms, watch boundary signs, and read T(x), T(r), T(x, y), or T(x, y, z).</p>
           </div>
         </div>
         <div className="seg dim-toggle" role="group" aria-label="Dimension">
@@ -157,7 +172,16 @@ export function App() {
             key={preset.id}
             type="button"
             className={state.presetId === preset.id ? 'preset is-active' : 'preset'}
-            onClick={() => setState(stateFromPreset(preset))}
+            onClick={() => {
+              const next = stateFromPreset(preset);
+              setState(next);
+              if (next.dimension === '2D') setSliceY(next.H / 2);
+              if (next.dimension === '3D') {
+                setSlicePlane('xy');
+                setSliceStation(next.W / 2);
+                setNTerms3(DEFAULT_MODES_3D);
+              }
+            }}
           >
             <span>{preset.chapter}</span>
             <strong>{preset.name}</strong>
@@ -310,6 +334,26 @@ export function App() {
             onSliceY={setSliceY}
             onReferenceC2={(referenceC2) => setState((current) => ({ ...current, referenceC2 }))}
           />
+        ) : block && solution3D ? (
+          <FieldPlot3D
+            problem={problem}
+            solution={solution3D}
+            integrable={gate.ok}
+            reason={gate.reason}
+            nTerms={nTerms3}
+            plane={slicePlane}
+            station={sliceStation}
+            referenceC2={state.referenceC2}
+            onTerms={setNTerms3}
+            onPlane={(plane) => {
+              setSlicePlane(plane);
+              if (plane === 'xy') setSliceStation(state.W / 2);
+              else if (plane === 'xz') setSliceStation(state.H / 2);
+              else setSliceStation(state.L / 2);
+            }}
+            onStation={setSliceStation}
+            onReferenceC2={(referenceC2) => setState((current) => ({ ...current, referenceC2 }))}
+          />
         ) : (
           <TemperaturePlot
             problem={problem}
@@ -450,7 +494,7 @@ export function App() {
       <DerivationPanel derivation={derivation} />
 
       <footer className="colophon">
-        Notation follows Yunus A. Çengel, <em>Heat and Mass Transfer</em>. Closed form covers the steady constant-k plane wall, the steady constant-k cylinder and sphere, and the steady constant-k Cartesian rectangle. Q̇ is in watts, q̇ in W/m², ė_gen in W/m³.
+        Notation follows Yunus A. Çengel, <em>Heat and Mass Transfer</em>. Closed form covers the steady constant-k plane wall, the steady constant-k cylinder and sphere, the steady constant-k Cartesian rectangle, and the steady constant-k Cartesian block. Q̇ is in watts, q̇ in W/m², ė_gen in W/m³.
       </footer>
     </div>
   );
