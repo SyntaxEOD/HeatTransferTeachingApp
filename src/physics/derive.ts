@@ -9,6 +9,8 @@ import { domainOf, field, type Solution } from './solve';
 import { solve2D } from './sov2d';
 import { solve3D } from './sov3d';
 import { translate } from './translate';
+import { buildTransientDerivation } from './deriveTransient';
+import type { TransientInput } from './transient';
 
 const E = '\\dot{e}_{\\text{gen}}';
 
@@ -31,7 +33,25 @@ export interface DerivationStep {
 export interface Derivation {
   available: boolean;
   reason: string;
-  variable: 'x' | 'r' | 'x, y' | 'x, y, z' | 'r, z' | 'r, φ' | 'r, φ, z' | 'r, θ' | 'r, θ, φ';
+  variable:
+    | 'x'
+    | 'r'
+    | 'x, y'
+    | 'x, y, z'
+    | 'r, z'
+    | 'r, φ'
+    | 'r, φ, z'
+    | 'r, θ'
+    | 'r, θ, φ'
+    | 'x, t'
+    | 'r, t'
+    | 'x, y, t'
+    | 'x, y, z, t'
+    | 'r, z, t'
+    | 'r, φ, t'
+    | 'r, φ, z, t'
+    | 'r, θ, t'
+    | 'r, θ, φ, t';
   steps: DerivationStep[];
 }
 
@@ -56,6 +76,7 @@ export function buildDerivation(
   solution: Solution,
   referenceC2: number,
   nTerms = 40,
+  transient?: TransientInput,
 ): Derivation {
   const gate = integrability(assumptions);
   if (!gate.ok) {
@@ -80,6 +101,9 @@ export function buildDerivation(
                 : 'r, z',
       steps: [],
     };
+  }
+  if (!assumptions.steady && transient) {
+    return buildTransientDerivation(assumptions, problem, transient);
   }
   if (assumptions.coordinate === 'cartesian' && assumptions.dimension === '3D') {
     return buildDerivation3D(assumptions, problem, solve3D(problem, nTerms, referenceC2), referenceC2);

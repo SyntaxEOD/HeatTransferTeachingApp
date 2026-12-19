@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { differentialTerms, reducedTex } from './equation';
-import { PRESETS } from './presets';
+import { PRESETS, stateFromPreset } from './presets';
 import { domainOf, field, solve, type Solution } from './solve';
 import { assumptionsOf, toProblem, type BoundaryCondition, type Problem } from '../types';
 
@@ -281,7 +281,7 @@ describe('classic radial profiles', () => {
     for (const id of ['resistance-wire', 'insulated-pipe', 'spherical-shell', 'fuel-sphere']) {
       const preset = PRESETS.find((item) => item.id === id);
       expect(preset).toBeTruthy();
-      const spec = toProblem({ ...preset!.state, presetId: id, selectedFace: 'left', selectedTerm: null, referenceC2: 40, directions: [...preset!.state.directions] });
+      const spec = toProblem({ ...stateFromPreset(preset!), directions: [...preset!.state.directions] });
       const solved = solve(spec);
       expectUnique(solved, spec);
     }
@@ -290,18 +290,14 @@ describe('classic radial profiles', () => {
 
 describe('coordinate equations', () => {
   it('keeps the Cartesian reduced equation for the default wall', () => {
-    expect(reducedTex(assumptionsOf({ ...PRESETS[0].state, presetId: null, selectedFace: 'left', selectedTerm: null, referenceC2: 0, directions: [...PRESETS[0].state.directions] }))).toBe(
+    expect(reducedTex(assumptionsOf({ ...stateFromPreset(PRESETS[0]), directions: [...PRESETS[0].state.directions] }))).toBe(
       '\\dfrac{d^{2} T}{d x^{2}}+\\dfrac{\\dot{e}_{\\text{gen}}}{k} = 0',
     );
   });
 
   it('writes the constant-k cylindrical radial equation', () => {
     const assumptions = assumptionsOf({
-      ...PRESETS.find((item) => item.id === 'resistance-wire')!.state,
-      presetId: null,
-      selectedFace: 'left',
-      selectedTerm: null,
-      referenceC2: 0,
+      ...stateFromPreset(PRESETS.find((item) => item.id === 'resistance-wire')!),
       directions: ['+r'],
     });
     expect(reducedTex(assumptions)).toBe(
@@ -316,11 +312,7 @@ describe('coordinate equations', () => {
 
   it('writes the constant-k spherical radial equation and the variable-k angular terms', () => {
     const assumptions = assumptionsOf({
-      ...PRESETS.find((item) => item.id === 'fuel-sphere')!.state,
-      presetId: null,
-      selectedFace: 'left',
-      selectedTerm: null,
-      referenceC2: 0,
+      ...stateFromPreset(PRESETS.find((item) => item.id === 'fuel-sphere')!),
       directions: ['+r'],
     });
     expect(reducedTex(assumptions)).toBe(

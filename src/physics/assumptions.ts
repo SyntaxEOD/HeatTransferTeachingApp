@@ -57,13 +57,24 @@ export interface Integrability {
 /** Closed form is the steady constant-k solution: a 1-D integral, a Cartesian series, or a cylindrical or spherical series. */
 export function integrability(assumptions: Assumptions): Integrability {
   const radial = assumptions.coordinate !== 'cartesian';
-  const variable = radial ? 'r' : 'x';
   const axes = activeAxes(assumptions);
   if (!radial && assumptions.dimension === '3D') {
     if (!assumptions.steady) {
+      if (!assumptions.constantK) {
+        return {
+          ok: false,
+          reason: 'Transient conduction with variable conductivity is not integrated in closed form. The product solution uses constant k.',
+        };
+      }
+      if (!axes.x || !axes.y || !axes.z) {
+        return {
+          ok: false,
+          reason: 'Select a direction along x, a direction along y, and a direction along z before the transient block can be built.',
+        };
+      }
       return {
-        ok: false,
-        reason: 'The temperature still depends on time, so this is a PDE in x, y, z, and t. The lab solves the steady block only.',
+        ok: true,
+        reason: 'Transient 3-D block, constant k. When the surfaces match Çengel’s product solution, the temperature is the product of three plane-wall solutions.',
       };
     }
     if (!assumptions.constantK) {
@@ -85,9 +96,21 @@ export function integrability(assumptions: Assumptions): Integrability {
   }
   if (!radial && assumptions.dimension === '2D') {
     if (!assumptions.steady) {
+      if (!assumptions.constantK) {
+        return {
+          ok: false,
+          reason: 'Transient conduction with variable conductivity is not integrated in closed form. The product solution uses constant k.',
+        };
+      }
+      if (!axes.x || !axes.y) {
+        return {
+          ok: false,
+          reason: 'Select a direction along x and a direction along y before the transient rectangle can be built.',
+        };
+      }
       return {
-        ok: false,
-        reason: 'The temperature still depends on time, so this is a PDE in x, y, and t. The lab solves the steady rectangle only.',
+        ok: true,
+        reason: 'Transient 2-D rectangle, constant k. When the edges match Çengel’s product solution, the temperature is the product of two plane-wall solutions.',
       };
     }
     if (!assumptions.constantK) {
@@ -109,9 +132,21 @@ export function integrability(assumptions: Assumptions): Integrability {
   }
   if (radial && assumptions.dimension !== '1D') {
     if (!assumptions.steady) {
+      if (!assumptions.constantK) {
+        return {
+          ok: false,
+          reason: 'Transient conduction with variable conductivity is not integrated in closed form. The transient radial solutions use constant k.',
+        };
+      }
+      if (!axes.r) {
+        return {
+          ok: false,
+          reason: 'Select +r or −r. A transient cylinder or sphere needs the radial conduction term.',
+        };
+      }
       return {
-        ok: false,
-        reason: 'The temperature still depends on time. This lab solves the steady cylinder and sphere only.',
+        ok: true,
+        reason: 'Transient cylinder or sphere, constant k. A solid body with the same surface condition uses the radial series, and a short cylinder uses the product of that series with a plane-wall solution.',
       };
     }
     if (!assumptions.constantK) {
@@ -166,9 +201,27 @@ export function integrability(assumptions: Assumptions): Integrability {
     };
   }
   if (!assumptions.steady) {
+    if (!assumptions.constantK) {
+      return {
+        ok: false,
+        reason: 'Transient conduction with variable conductivity is not integrated in closed form. The transient solutions use constant k.',
+      };
+    }
+    if (!radial && !axes.x) {
+      return {
+        ok: false,
+        reason: 'Select +x or −x. A transient wall needs a conduction direction along x.',
+      };
+    }
+    if (radial && !axes.r) {
+      return {
+        ok: false,
+        reason: 'Select +r or −r. A transient cylinder or sphere needs the radial conduction term.',
+      };
+    }
     return {
-      ok: false,
-      reason: `The temperature still depends on time, so this is a PDE in ${variable} and t. The lab integrates the steady ordinary differential equation only.`,
+      ok: true,
+      reason: 'Transient, constant k. The temperature is found from lumped analysis, a series, a complementary-error-function solution, or a product of those solutions, when Çengel gives that treatment for the case.',
     };
   }
   if (!assumptions.constantK) {
